@@ -76,6 +76,8 @@
 - `Closed` 事件：内置 5 次重试耗尽后接管，启动 `ReconnectLoopAsync()` 手动无限重连——每次重连前同样先刷新 token，成功后 `JoinDownloadGroup` 重新入组；指数退避 5s 起、上限 60s；`_reconnectRunning`（`Interlocked`）防止并发重连循环；
 - `StopAsync`/`DisposeAsync` 置 `_isStopping` 并取消 `_stopCts`，正常停止时不会触发重连循环。
 
+**初次连接失败重试（2026-10-23 新增，`DownloadManager`）**：上述重连只覆盖"先连上、后断开"的情形；若启动时就连不上（如开机自启时 Wi-Fi 尚未就绪、后端宕机），旧版 `TryConnectAsync` 只记一条 Warning 就永久放弃，SignalR 的 `Closed` 事件永远不会触发。现在 `TryConnectAsync` 失败后由 `ConnectRetryLoopAsync` 后台重试：指数退避 10s 起、封顶约 80s（`delay += delay`，40s<60s 时直接翻到 80s，不再增长），连上即退出、之后的断线交回上面的 SignalR 重连；`_connectGate`（SemaphoreSlim）串行化初次连接/手动重连/后台重试，`when (ct.IsCancellationRequested)` 异常过滤器区分服务停止与 HttpClient 超时（超时抛的 `TaskCanceledException` 是 `OperationCanceledException` 子类，不能据此退出循环）。
+
 **验证**：进程 SIGSTOP 45 秒强制服务端断开连接后恢复，日志依次出现 `SignalR 连接断开，正在刷新 Token 并重连` → `登录 DFApp 成功` → `SignalR 重新连接成功`，断线自动恢复正常。
 
 ## 九、下载统计（2026-08-14 新增）

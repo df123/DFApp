@@ -8,7 +8,7 @@
 下载器服务运行时，连接 DFApp 后端失败后前端只显示一个红色的"未连接"标签，无法看到失败原因。经排查根因如下：
 
 1. **失败原因未透传**：后端 `DownloadManager.GetStatus()` 只返回 `isConnected: bool`，从不暴露失败原因；`DownloadNotificationClient.LoginAsync` 使用 `EnsureSuccessStatusCode()` 直接抛异常，丢弃了响应体中的业务消息（如"用户名或密码错误""登录尝试次数过多"）。
-2. **无自动重试**：`DownloadManager.TryConnectAsync()` 仅在启动时尝试一次，失败只记 Warning 日志，之后不再重连。
+2. **无自动重试**：`DownloadManager.TryConnectAsync()` 仅在启动时尝试一次，失败只记 Warning 日志，之后不再重连。（2026-10-23 已修复：失败后进入后台重试循环，见 `download-engine.md` 第八节）
 3. **改密码不即时生效**：进程启动时一次性把 `settings.json` 加载到内存，用户在设置页或文件中改密码后，必须重启进程或手动触发重连才会用新密码登录。
 4. **远程后端限流**：旧密码多次失败累积触发后端登录限流（"请 15 分钟后再试"）。
 

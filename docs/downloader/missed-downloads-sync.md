@@ -199,7 +199,7 @@ downloadUrl = Path.Combine(ReturnDownloadUrlPrefix, SavePath.Replace(ReplaceUrlP
 ### 实现
 - `DownloaderSettings` 新增 `SyncMissedOnStartup`（默认 `true`），设置页"其他"区新增"开机补漏同步"开关。
 - `DownloadManager.StartAsync` 启动后台任务 `RunStartupSyncAsync`：
-  - 每 10 秒轮询登录状态（Token），上限等待 15 分钟——电脑重启时后端可能尚未就绪，SignalR 重连循环会持续重试登录，登录成功即触发；
+  - 每 10 秒轮询登录状态（Token），上限等待 15 分钟——开机时本机网络或后端可能尚未就绪，初次连接重试循环与 SignalR 断线重连都会持续重试登录，登录成功即触发；
   - 调用 `SyncMissedDownloadsAsync` 执行一次同步并记录结果日志（"开机补漏同步完成：扫描 X 项，新增 Y 项，修复回写 Z 项"）；
   - 任何异常仅告警不阻断启动，可稍后手动同步。
 - `SyncMissedDownloadsAsync` 加 `SemaphoreSlim` 互斥：开机自动同步与设置页手动同步不会并发执行。
