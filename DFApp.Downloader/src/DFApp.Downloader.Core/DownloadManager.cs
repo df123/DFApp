@@ -52,6 +52,10 @@ public class DownloadManager : IAsyncDisposable
     private Task? _startupSyncTask;
     // 补漏同步互斥：防止开机自动同步与设置页手动同步并发执行
     private readonly SemaphoreSlim _syncGate = new(1, 1);
+    // 建连互斥：串行化初次连接/手动重连/后台重试循环的登录+SignalR 建连动作
+    private readonly SemaphoreSlim _connectGate = new(1, 1);
+    // 初次连接重试循环是否在跑（防止重复启动）
+    private int _connectRetryRunning;
     // 进度持久化节流：记录每个下载项上次写回 DB 的时间，避免高频写库
     private readonly ConcurrentDictionary<int, DateTime> _lastProgressSave = new();
     // 每个下载项最后一次收到进度事件的时间，供卡死看门狗判定（每次事件都更新，不节流）
@@ -131,17 +135,23 @@ public class DownloadManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// 尝试连接 DFApp 后端
+    /// 尝试连接 DFApp 后端。已连接时不重复建连；失败不抛出，由后台重试循环自动重试。
     /// </summary>
     public async Task TryConnectAsync()
     {
+        if (string.IsNullOrEmpty(_settings.DfAppUrl) ||
+            string.IsNullOrEmpty(_settings.DfAppUsername) ||
+            string.IsNullOrEmpty(SettingsSecrets.DfAppPassword(_settings)))
+        {
+            _logger.LogWarning("DFApp 后端未配置，请在设置页面配置连接信息");
+            return;
+        }
+
+        await _connectGate.WaitAsync();
         try
         {
-            if (string.IsNullOrEmpty(_settings.DfAppUrl) ||
-                string.IsNullOrEmpty(_settings.DfAppUsername) ||
-                string.IsNullOrEmpty(SettingsSecrets.DfAppPassword(_settings)))
+            if (_notificationClient.IsConnected)
             {
-                _logger.LogWarning("DFApp 后端未配置，请在设置页面配置连接信息");
                 return;
             }
 
@@ -150,7 +160,89 @@ public class DownloadManager : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "连接 DFApp 后端失败，请检查配置或后端服务是否启动");
+            _logger.LogWarning(ex, "连接 DFApp 后端失败，后台将自动重试（后端 {Url}）", _settings.DfAppUrl);
+            StartConnectRetryLoop();
+        }
+        finally
+        {
+            _connectGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 启动初次连接重试循环（带防重入）。
+    /// 开机时本机网络可能尚未就绪（例如 Wi-Fi 晚于服务启动），TryConnectAsync 失败后由此循环
+    /// 带退避地重试直到连上；连上之后的断线重连由 SignalR 客户端的无限重连循环接管。
+    /// </summary>
+    private void StartConnectRetryLoop()
+    {
+        if (Interlocked.CompareExchange(ref _connectRetryRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = ConnectRetryLoopAsync(_processCts?.Token ?? CancellationToken.None);
+    }
+
+    private async Task ConnectRetryLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            var delay = TimeSpan.FromSeconds(10);
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(delay, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                await _connectGate.WaitAsync(ct);
+                try
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    // 等待期间手动重连（设置页/管理 API）可能已成功
+                    if (_notificationClient.IsConnected)
+                    {
+                        _logger.LogInformation("DFApp 后端已连接，初次连接重试循环退出");
+                        return;
+                    }
+
+                    _logger.LogInformation("正在自动重试连接 DFApp 后端（本次间隔 {DelaySeconds:0}s）…", delay.TotalSeconds);
+                    await _notificationClient.LoginAsync(_settings, _httpClient);
+                    await _notificationClient.StartAsync(_settings);
+                    _logger.LogInformation("自动重试连接成功，DFApp 后端已连接");
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "自动重试连接 DFApp 后端失败，{DelaySeconds:0} 秒后再试", delay.TotalSeconds);
+                }
+                finally
+                {
+                    _connectGate.Release();
+                }
+
+                if (delay < TimeSpan.FromSeconds(60))
+                {
+                    delay += delay;
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _connectRetryRunning, 0);
         }
     }
 
@@ -905,7 +997,7 @@ public class DownloadManager : IAsyncDisposable
 
     /// <summary>
     /// 开机补漏：等待登录成功后自动执行一次补漏同步。
-    /// 电脑重启时后端可能尚未就绪，此处轮询等待登录（SignalR 重连循环会持续重试登录），上限 15 分钟。
+    /// 开机时本机网络或后端可能尚未就绪，此处轮询等待登录（初次连接重试循环与 SignalR 断线重连都会持续重试登录），上限 15 分钟。
     /// </summary>
     private async Task RunStartupSyncAsync(CancellationToken ct)
     {
