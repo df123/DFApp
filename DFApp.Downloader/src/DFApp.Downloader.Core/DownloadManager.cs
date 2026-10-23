@@ -195,7 +195,7 @@ public class DownloadManager : IAsyncDisposable
                 {
                     await Task.Delay(delay, ct);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     return;
                 }
@@ -221,12 +221,13 @@ public class DownloadManager : IAsyncDisposable
                     _logger.LogInformation("自动重试连接成功，DFApp 后端已连接");
                     return;
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     return;
                 }
                 catch (Exception ex)
                 {
+                    // 含 HttpClient 超时（TaskCanceledException，此时 ct 并未取消）等所有失败
                     _logger.LogWarning(ex, "自动重试连接 DFApp 后端失败，{DelaySeconds:0} 秒后再试", delay.TotalSeconds);
                 }
                 finally
@@ -239,6 +240,10 @@ public class DownloadManager : IAsyncDisposable
                     delay += delay;
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // 服务停止时 WaitAsync(ct) 被取消，正常退出（fire-and-forget 任务不能抛出）
         }
         finally
         {
