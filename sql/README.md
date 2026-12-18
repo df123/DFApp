@@ -59,6 +59,7 @@
 | 29 | `drop-charging-record-current-mileage.sql` | 删除充电记录表当前里程列 |
 | 30 | `fix-ev-mileage-record-id-format.sql` | 修复里程快照表 Id 存储格式 |
 | 31 | `add-downloader-account-table.sql` | 新增下载器登录账号表（变更记录，CodeFirst 自动建表） |
+| 32 | `cleanup-soft-deleted-bookkeeping-categories.sql` | 清理记账分类表 ABP 迁移遗留的软删除数据 |
 
 ## 使用说明
 
