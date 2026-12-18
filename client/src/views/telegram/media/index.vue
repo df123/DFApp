@@ -1,281 +1,196 @@
-<template>
-  <div class="media-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">媒体管理</span>
-          <div class="card-actions">
-            <el-input
-              v-model="searchKeyword"
-              placeholder="搜索媒体ID、聊天标题或消息"
-              style="width: 300px; margin-right: 10px"
-              clearable
-              @clear="handleSearch"
-              @keyup.enter="handleSearch"
-            >
-              <template #prefix>
-                <el-icon><Search /></el-icon>
-              </template>
-            </el-input>
-            <el-button type="primary" @click="handleSearch">搜索</el-button>
-            <el-button type="warning" @click="handleCleanupRetrievedFiles">
-              清理已取回文件
-            </el-button>
-            <el-button type="danger" @click="handleDeleteInvalidItems">
-              删除无效项目
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <!-- 数据表格 -->
-      <pure-table
-        ref="tableRef"
-        :loading="loading"
-        :data="mediaList"
-        :columns="columns"
-        :pagination="pagination"
-        @page-size-change="handleSizeChange"
-        @page-current-change="handleCurrentChange"
-        @selection-change="handleSelectionChange"
-      />
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, reactive, onMounted, h } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
-import { Search } from "@element-plus/icons-vue";
+import { ref, reactive, onMounted } from "vue";
+import { Search } from "lucide-vue-next";
 import { mediaInfoApi } from "@/api/mediaInfo";
 import type { MediaInfoDto } from "@/types/business";
-import { hasPerms } from "@/utils/auth";
-import { formatFileSize } from "@/utils/format";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { formatDateTime, formatFileSize } from "@/utils/format";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
 
-// 权限检查函数
-const hasPermission = (permission: string): boolean => {
-  return hasPerms(permission);
-};
-
-// 加载状态
 const loading = ref(false);
-
-// 表格引用
-const tableRef = ref();
-
-// 媒体列表数据
 const mediaList = ref<MediaInfoDto[]>([]);
-const selectedMedia = ref<MediaInfoDto[]>([]);
-
-// 搜索关键字
 const searchKeyword = ref("");
+const pagination = reactive({ currentPage: 1, pageSize: 10, total: 0 });
 
-// 分页配置
-const pagination = reactive({
-  currentPage: 1,
-  pageSize: 10,
-  total: 0
-});
-
-// 表格列配置
-const columns = ref([
-  {
-    label: "媒体ID",
-    prop: "mediaId",
-    width: 180
-  },
-  {
-    label: "是否下载完成",
-    width: 120,
-    formatter: (row: MediaInfoDto) => {
-      return row.isDownloadCompleted ? "是" : "否";
-    }
-  },
-  {
-    label: "是否生成外部链接",
-    width: 140,
-    formatter: (row: MediaInfoDto) => {
-      return row.isExternalLinkGenerated ? "是" : "否";
-    }
-  },
-  {
-    label: "媒体大小",
-    prop: "size",
-    width: 120,
-    formatter: (row: MediaInfoDto) => {
-      return formatFileSize(row.size || 0);
-    }
-  },
-  {
-    label: "下载时间",
-    prop: "downloadTimeMs",
-    width: 120,
-    formatter: (row: MediaInfoDto) => {
-      if (!row.downloadTimeMs) return "-";
-      return `${(row.downloadTimeMs / 1000).toFixed(2)} s`;
-    }
-  },
-  {
-    label: "下载速度",
-    prop: "downloadSpeedBps",
-    width: 120,
-    formatter: (row: MediaInfoDto) => {
-      if (!row.downloadSpeedBps) return "-";
-      return formatFileSize(row.downloadSpeedBps) + "/s";
-    }
-  },
-  {
-    label: "媒体类型",
-    prop: "mimeType",
-    width: 120
-  },
-  {
-    label: "创建时间",
-    prop: "creationTime",
-    width: 180,
-    formatter: (row: MediaInfoDto) => {
-      return formatDateTime(row.creationTime);
-    }
-  },
-  {
-    label: "聊天ID",
-    prop: "chatId",
-    width: 120
-  },
-  {
-    label: "聊天标题",
-    prop: "chatTitle",
-    width: 150
-  },
-  {
-    label: "消息",
-    prop: "message",
-    minWidth: 200,
-    showOverflowTooltip: true
-  }
-]);
-
-// 格式化日期时间
-const formatDateTime = (dateString: string): string => {
-  if (!dateString) return "";
-  const date = new Date(dateString);
-  return date.toLocaleString();
-};
-
-// 获取媒体列表
-const getMediaList = async () => {
+async function getMediaList() {
   loading.value = true;
   try {
-    const params = {
+    const result = await mediaInfoApi.getList({
       pageIndex: pagination.currentPage,
       pageSize: pagination.pageSize,
       filter: searchKeyword.value || undefined
-    };
-    const result = await mediaInfoApi.getList(params);
+    });
     mediaList.value = result.items || [];
     pagination.total = result.totalCount || 0;
   } catch (error) {
-    console.error("获取媒体列表失败:", error);
-    ElMessage.error("获取媒体列表失败");
+    toast.error(extractErrorMessage(error, "获取媒体列表失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 处理搜索
-const handleSearch = () => {
+function handleSearch() {
   pagination.currentPage = 1;
   getMediaList();
-};
+}
 
-// 处理分页大小变化
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  getMediaList();
-};
+async function handleDeleteInvalidItems() {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: "确定要删除所有无效项目吗？",
+    danger: true
+  });
+  if (!ok) return;
 
-// 处理当前页变化
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  getMediaList();
-};
-
-// 处理表格选择变化
-const handleSelectionChange = (selection: MediaInfoDto[]) => {
-  selectedMedia.value = selection;
-};
-
-// 处理删除无效项目
-const handleDeleteInvalidItems = async () => {
   try {
-    await ElMessageBox.confirm("确定要删除所有无效项目吗？", "删除确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
     await mediaInfoApi.deleteInvalidItems();
-    ElMessage.success("无效项目删除成功");
+    toast.success("无效项目删除成功");
     await getMediaList();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除无效项目失败:", error);
-      ElMessage.error("删除无效项目失败");
-    }
+    toast.error(extractErrorMessage(error, "删除无效项目失败"));
   }
-};
+}
 
-// 处理一键清理已取回文件
-const handleCleanupRetrievedFiles = async () => {
-  try {
-    await ElMessageBox.confirm(
+async function handleCleanupRetrievedFiles() {
+  const ok = await confirmDialog({
+    title: "清理确认",
+    message:
       "将删除所有已标记取回但服务器仍保留的媒体文件（仍被有效外链引用的文件会跳过）。确定继续吗？",
-      "清理确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
+    danger: true
+  });
+  if (!ok) return;
 
+  try {
     const result = await mediaInfoApi.cleanupRetrievedFiles();
-    ElMessage.success(
+    toast.success(
       `清理完成：删除 ${result.deleted} 个文件，跳过 ${result.skipped} 个（被外链引用），${result.noFile} 个无需处理`
     );
     await getMediaList();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("清理已取回文件失败:", error);
-      ElMessage.error("清理已取回文件失败");
-    }
+    toast.error(extractErrorMessage(error, "清理已取回文件失败"));
   }
-};
+}
 
-// 组件挂载时获取数据
 onMounted(() => {
   getMediaList();
 });
 </script>
 
-<style scoped>
-.media-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">媒体管理</h1>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="btn btn-warning btn-sm"
+          @click="handleCleanupRetrievedFiles"
+        >
+          清理已取回文件
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger btn-sm"
+          @click="handleDeleteInvalidItems"
+        >
+          删除无效项目
+        </button>
+      </div>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="flex flex-wrap gap-2.5">
+        <input
+          v-model="searchKeyword"
+          type="text"
+          placeholder="搜索媒体ID、聊天标题或消息"
+          class="input max-w-sm"
+          @keyup.enter="handleSearch"
+        />
+        <button type="button" class="btn btn-primary" @click="handleSearch">
+          <Search class="h-4 w-4" />
+          搜索
+        </button>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="mediaList.length === 0" />
 
-.card-actions {
-  display: flex;
-  gap: 10px;
-}
-</style>
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>媒体ID</th>
+                <th>下载完成</th>
+                <th>生成外链</th>
+                <th>大小</th>
+                <th>耗时</th>
+                <th>速度</th>
+                <th>类型</th>
+                <th>创建时间</th>
+                <th>聊天标题</th>
+                <th>消息</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in mediaList" :key="row.id">
+                <td class="font-mono text-xs">{{ row.mediaId }}</td>
+                <td>
+                  <AppBadge
+                    :variant="row.isDownloadCompleted ? 'success' : 'neutral'"
+                  >
+                    {{ row.isDownloadCompleted ? "是" : "否" }}
+                  </AppBadge>
+                </td>
+                <td>
+                  <AppBadge
+                    :variant="row.isExternalLinkGenerated ? 'primary' : 'neutral'"
+                  >
+                    {{ row.isExternalLinkGenerated ? "是" : "否" }}
+                  </AppBadge>
+                </td>
+                <td class="whitespace-nowrap">
+                  {{ formatFileSize(row.size || 0) }}
+                </td>
+                <td class="whitespace-nowrap">
+                  {{
+                    row.downloadTimeMs
+                      ? `${(row.downloadTimeMs / 1000).toFixed(2)} s`
+                      : "-"
+                  }}
+                </td>
+                <td class="whitespace-nowrap">
+                  {{
+                    row.downloadSpeedBps
+                      ? `${formatFileSize(row.downloadSpeedBps)}/s`
+                      : "-"
+                  }}
+                </td>
+                <td>{{ row.mimeType }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.creationTime) }}
+                </td>
+                <td class="max-w-[140px] truncate">{{ row.chatTitle }}</td>
+                <td class="max-w-xs truncate" :title="row.message">
+                  {{ row.message || "-" }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="getMediaList"
+        />
+      </template>
+    </div>
+  </div>
+</template>

@@ -6,7 +6,7 @@
 
 这是一个多功能 Web 应用（Monorepo 结构）：
 - **后端**：基于 ASP.NET Core 10.0 的轻量级单体应用
-- **前端**：Vue 3 + Element Plus 管理后台（Pure Admin Thin 模板），位于 `client/` 目录
+- **前端**：Vue 3 + TypeScript + Tailwind CSS 轻量级个人应用，位于 `client/` 目录
 - **附加服务**：Lottery proxy 服务（端口 5000），用于访问中国福利彩票网站
 - **ORM**：SqlSugar（已替代 EF Core）
 - **解决方案**：包含 3 个项目 — DFApp.Web、DFApp.LotteryProxy、DFApp.Web.Tests
@@ -24,13 +24,11 @@
 - Swagger API 文档
 
 ### 前端
-- Vue 3（Composition API）
-- Element Plus UI 组件库
-- Pure Admin Thin 管理后台模板
-- Pinia 状态管理
+- Vue 3（Composition API）+ TypeScript
+- Tailwind CSS v4 样式 + Lucide 图标
 - Vue Router 路由
 - Vite 构建工具
-- Tailwind CSS 样式
+- Axios + Chart.js + dayjs
 - @microsoft/signalr 实时通信客户端
 - Playwright E2E 测试
 
@@ -72,13 +70,13 @@ DFApp/                          ← 仓库根目录
 
 ### 前端结构（Vue 3）
 - `client/src/views/` - 页面组件
-- `client/src/layout/` - 布局组件
-- `client/src/components/` - 可复用组件
+- `client/src/layout/` - 极简响应式布局壳子（`AppShell.vue`）
+- `client/src/components/ui/` - 轻量 UI 原语组件（Modal、Pagination、Toast 等）
 - `client/src/style/` - 全局样式（Tailwind CSS）
-- `client/src/store/` - Pinia 状态管理
-- `client/src/router/` - Vue Router 路由配置
+- `client/src/stores/` - 轻量响应式认证状态（`auth.ts`）
+- `client/src/router/` - Vue Router 路由与导航配置
 - `client/src/api/` - API 请求封装
-- `client/src/utils/` - 工具函数
+- `client/src/utils/` - 工具函数与运行时配置加载
 
 ### 关键集成点
 - 前端通过 Vite 代理将 API 请求代理到后端（`/api` → `VITE_API_BASE_URL`）

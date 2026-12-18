@@ -1,374 +1,275 @@
-<template>
-  <div class="dynamic-ip-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">动态IP管理</span>
-          <el-button
-            v-permission="['DFApp.DynamicIP.Create']"
-            type="primary"
-            @click="handleCreate"
-          >
-            <el-icon><Plus /></el-icon>
-            新增IP
-          </el-button>
-        </div>
-      </template>
-
-      <!-- 搜索区域 -->
-      <el-form :model="searchForm" inline>
-        <el-form-item label="IP地址">
-          <el-input
-            v-model="searchForm.ip"
-            placeholder="请输入IP地址"
-            clearable
-            @keyup.enter="handleSearch"
-          />
-        </el-form-item>
-        <el-form-item label="端口">
-          <el-input
-            v-model="searchForm.port"
-            placeholder="请输入端口"
-            clearable
-            @keyup.enter="handleSearch"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">
-            <el-icon><Search /></el-icon>
-            搜索
-          </el-button>
-          <el-button @click="handleReset">
-            <el-icon><Refresh /></el-icon>
-            重置
-          </el-button>
-        </el-form-item>
-      </el-form>
-
-      <!-- 数据表格 -->
-      <pure-table
-        ref="tableRef"
-        :loading="loading"
-        :data="tableData"
-        :columns="columns"
-        :pagination="pagination"
-        @page-size-change="handleSizeChange"
-        @page-current-change="handleCurrentChange"
-      >
-        <template #operation="{ row }">
-          <el-button
-            v-permission="['DFApp.DynamicIP.Edit']"
-            size="small"
-            type="primary"
-            link
-            @click="handleEdit(row)"
-          >
-            编辑
-          </el-button>
-          <el-button
-            v-permission="['DFApp.DynamicIP.Delete']"
-            size="small"
-            type="danger"
-            link
-            @click="handleDelete(row)"
-          >
-            删除
-          </el-button>
-        </template>
-      </pure-table>
-    </el-card>
-
-    <!-- 新增/编辑对话框 -->
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="500px"
-      :before-close="handleClose"
-    >
-      <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="formRules"
-        label-width="80px"
-      >
-        <el-form-item label="IP地址" prop="ip">
-          <el-input
-            v-model="formData.ip"
-            placeholder="请输入IP地址"
-            maxlength="15"
-          />
-        </el-form-item>
-        <el-form-item label="端口" prop="port">
-          <el-input
-            v-model="formData.port"
-            placeholder="请输入端口"
-            maxlength="5"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="handleClose">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
-          确定
-        </el-button>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
-import { Plus, Search, Refresh } from "@element-plus/icons-vue";
+import { Plus, Search, RefreshCw } from "lucide-vue-next";
 import { useDynamicIpApi } from "@/api/dynamicIp";
 import type { DynamicIPDto, CreateUpdateDynamicIPDto } from "@/types/api";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
+import { formatDateTime } from "@/utils/format";
 
-// API 服务
 const dynamicIpApi = useDynamicIpApi();
 
-// 响应式数据
 const loading = ref(false);
 const submitting = ref(false);
 const dialogVisible = ref(false);
-const tableRef = ref();
-const formRef = ref<FormInstance>();
 
-// 搜索表单
-const searchForm = reactive({
-  ip: "",
-  port: ""
-});
-
-// 分页数据
-const pagination = reactive({
-  pageSize: 10,
-  currentPage: 1,
-  total: 0
-});
-
-// 表格数据
+const searchForm = reactive({ ip: "", port: "" });
+const pagination = reactive({ pageSize: 10, currentPage: 1, total: 0 });
 const tableData = ref<DynamicIPDto[]>([]);
-
-// 表单数据
-const formData = reactive<CreateUpdateDynamicIPDto>({
-  ip: "",
-  port: ""
-});
-
-// 当前编辑的ID
+const formData = reactive<CreateUpdateDynamicIPDto>({ ip: "", port: "" });
 const currentEditId = ref<string | null>(null);
 
-// 计算属性
 const dialogTitle = computed(() =>
   currentEditId.value ? "编辑动态IP" : "新增动态IP"
 );
 
-// 表单验证规则
-const formRules: FormRules = {
-  ip: [
-    { required: true, message: "请输入IP地址", trigger: "blur" },
-    {
-      pattern: /^(\d{1,3}\.){3}\d{1,3}$/,
-      message: "请输入正确的IP地址格式",
-      trigger: "blur"
-    }
-  ],
-  port: [
-    { required: true, message: "请输入端口", trigger: "blur" },
-    { pattern: /^\d+$/, message: "端口必须为数字", trigger: "blur" },
-    { min: 1, max: 65535, message: "端口范围1-65535", trigger: "blur" }
-  ]
-};
-
-// 表格列配置
-const columns = ref([
-  {
-    label: "IP地址:端口",
-    prop: "address",
-    minWidth: 150,
-    formatter: (row: DynamicIPDto) => `${row.ip}:${row.port}`
-  },
-  {
-    label: "IP地址",
-    prop: "ip",
-    minWidth: 120
-  },
-  {
-    label: "端口",
-    prop: "port",
-    width: 100
-  },
-  {
-    label: "创建时间",
-    prop: "creationTime",
-    width: 180,
-    formatter: (row: DynamicIPDto) => {
-      return row.creationTime
-        ? new Date(row.creationTime).toLocaleString()
-        : "-";
-    }
-  },
-  {
-    label: "修改时间",
-    prop: "lastModificationTime",
-    width: 180,
-    formatter: (row: DynamicIPDto) => {
-      return row.lastModificationTime
-        ? new Date(row.lastModificationTime).toLocaleString()
-        : "-";
-    }
-  },
-  {
-    label: "操作",
-    slot: "operation",
-    fixed: "right",
-    width: 120
-  }
-]);
-
-// 方法
-const loadTableData = async () => {
+async function loadTableData() {
   loading.value = true;
   try {
-    const params = {
+    const result = await dynamicIpApi.getDynamicIPs({
       pageIndex: pagination.currentPage,
       pageSize: pagination.pageSize,
       filter:
         searchForm.ip || searchForm.port
-          ? `${searchForm.ip} ${searchForm.port}`
+          ? `${searchForm.ip} ${searchForm.port}`.trim()
           : undefined
-    };
-
-    const result = await dynamicIpApi.getDynamicIPs(params);
-    tableData.value = result.items;
-    pagination.total = result.totalCount;
+    });
+    tableData.value = result.items || [];
+    pagination.total = result.totalCount || 0;
   } catch (error) {
-    console.error("加载动态IP数据失败:", error);
-    ElMessage.error("加载动态IP数据失败");
+    toast.error(extractErrorMessage(error, "加载动态IP数据失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-const handleSearch = () => {
+function handleSearch() {
   pagination.currentPage = 1;
   loadTableData();
-};
+}
 
-const handleReset = () => {
+function handleReset() {
   searchForm.ip = "";
   searchForm.port = "";
   pagination.currentPage = 1;
   loadTableData();
-};
+}
 
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  loadTableData();
-};
-
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  loadTableData();
-};
-
-const handleCreate = () => {
+function handleCreate() {
   currentEditId.value = null;
-  Object.assign(formData, {
-    ip: "",
-    port: ""
-  });
+  formData.ip = "";
+  formData.port = "";
   dialogVisible.value = true;
-};
+}
 
-const handleEdit = (row: DynamicIPDto) => {
+function handleEdit(row: DynamicIPDto) {
   currentEditId.value = row.id;
-  Object.assign(formData, {
-    ip: row.ip,
-    port: row.port
-  });
+  formData.ip = row.ip;
+  formData.port = row.port;
   dialogVisible.value = true;
-};
+}
 
-const handleDelete = async (row: DynamicIPDto) => {
+async function handleDelete(row: DynamicIPDto) {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: `确定要删除IP地址 “${row.ip}:${row.port}” 吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除IP地址 "${row.ip}:${row.port}" 吗？`,
-      "删除确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
     await dynamicIpApi.deleteDynamicIP(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     loadTableData();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除动态IP失败:", error);
-      ElMessage.error("删除动态IP失败");
-    }
+    toast.error(extractErrorMessage(error, "删除动态IP失败"));
   }
-};
+}
 
-const handleClose = () => {
-  dialogVisible.value = false;
-  formRef.value?.clearValidate();
-};
-
-const handleSubmit = async () => {
-  if (!formRef.value) return;
-
-  const valid = await formRef.value.validate();
-  if (!valid) return;
+async function handleSubmit() {
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(formData.ip.trim())) {
+    toast.warning("请输入正确的 IP 地址格式");
+    return;
+  }
+  const portNum = Number(formData.port);
+  if (!/^\d+$/.test(formData.port.trim()) || portNum < 1 || portNum > 65535) {
+    toast.warning("端口必须为 1-65535 的数字");
+    return;
+  }
 
   submitting.value = true;
   try {
     if (currentEditId.value) {
       await dynamicIpApi.updateDynamicIP(currentEditId.value, formData);
-      ElMessage.success("更新成功");
+      toast.success("更新成功");
     } else {
       await dynamicIpApi.createDynamicIP(formData);
-      ElMessage.success("创建成功");
+      toast.success("创建成功");
     }
-
     dialogVisible.value = false;
     loadTableData();
   } catch (error) {
-    console.error("保存动态IP失败:", error);
-    ElMessage.error("保存动态IP失败");
+    toast.error(extractErrorMessage(error, "保存动态IP失败"));
   } finally {
     submitting.value = false;
   }
-};
+}
 
-// 生命周期
 onMounted(() => {
   loadTableData();
 });
 </script>
 
-<style scoped>
-.dynamic-ip-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">动态IP管理</h1>
+      <button
+        v-permission="['DFApp.DynamicIP.Create']"
+        type="button"
+        class="btn btn-primary btn-sm"
+        @click="handleCreate"
+      >
+        <Plus class="h-4 w-4" />
+        新增IP
+      </button>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <input
+          v-model="searchForm.ip"
+          type="text"
+          placeholder="请输入IP地址"
+          class="input"
+          @keyup.enter="handleSearch"
+        />
+        <input
+          v-model="searchForm.port"
+          type="text"
+          placeholder="请输入端口"
+          class="input"
+          @keyup.enter="handleSearch"
+        />
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="btn btn-primary flex-1"
+            @click="handleSearch"
+          >
+            <Search class="h-4 w-4" />
+            搜索
+          </button>
+          <button type="button" class="btn btn-secondary" @click="handleReset">
+            <RefreshCw class="h-4 w-4" />
+            重置
+          </button>
+        </div>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-</style>
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
+
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>IP地址:端口</th>
+                <th>IP地址</th>
+                <th>端口</th>
+                <th>创建时间</th>
+                <th>修改时间</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td class="font-mono font-medium">{{ row.ip }}:{{ row.port }}</td>
+                <td class="font-mono">{{ row.ip }}</td>
+                <td>{{ row.port }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.creationTime) }}
+                </td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.lastModificationTime) }}
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    v-permission="['DFApp.DynamicIP.Edit']"
+                    type="button"
+                    class="btn-link"
+                    @click="handleEdit(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    v-permission="['DFApp.DynamicIP.Delete']"
+                    type="button"
+                    class="btn-link-danger ml-2"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="loadTableData"
+        />
+      </template>
+    </div>
+
+    <AppModal v-model="dialogVisible" :title="dialogTitle" width="sm">
+      <div class="space-y-4">
+        <div>
+          <label class="label">IP地址 *</label>
+          <input
+            v-model="formData.ip"
+            type="text"
+            maxlength="15"
+            placeholder="请输入IP地址"
+            class="input"
+          />
+        </div>
+        <div>
+          <label class="label">端口 *</label>
+          <input
+            v-model="formData.port"
+            type="text"
+            maxlength="5"
+            placeholder="请输入端口"
+            class="input"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="dialogVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="submitting"
+          @click="handleSubmit"
+        >
+          确定
+        </button>
+      </template>
+    </AppModal>
+  </div>
+</template>

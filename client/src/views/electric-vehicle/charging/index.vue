@@ -1,141 +1,6 @@
-<template>
-  <div class="charging-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">充电记录</span>
-          <el-button type="primary" size="small" @click="handleCreate">
-            <el-icon><Plus /></el-icon>
-            新增
-          </el-button>
-        </div>
-      </template>
-
-      <el-table :data="tableData" :loading="loading" stripe border>
-        <el-table-column prop="chargingDate" label="日期" min-width="120">
-          <template #default="{ row }">
-            {{ row.chargingDate ? row.chargingDate.split("T")[0] : "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="amount" label="金额" min-width="140">
-          <template #default="{ row }">
-            ￥{{ row.amount.toFixed(2) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="energy" label="电量" min-width="140">
-          <template #default="{ row }">
-            {{ row.energy ? row.energy.toFixed(4) + " kWh" : "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="vehicle.name" label="车辆" min-width="120" />
-        <el-table-column label="操作" width="120" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleEdit(row)"
-            >
-              编辑
-            </el-button>
-            <el-button
-              size="small"
-              type="danger"
-              link
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <el-pagination
-        v-model:current-page="pagination.currentPage"
-        v-model:page-size="pagination.pageSize"
-        :total="pagination.total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        style="margin-top: 20px"
-        @size-change="handleSizeChange"
-        @current-change="handleCurrentChange"
-      />
-    </el-card>
-
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="600px"
-      :before-close="handleClose"
-    >
-      <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="formRules"
-        label-width="100px"
-      >
-        <el-form-item label="日期" prop="chargingDate">
-          <el-date-picker
-            v-model="formData.chargingDate"
-            type="date"
-            placeholder="请选择日期"
-            value-format="YYYY-MM-DD"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="电量" prop="energy">
-          <el-input-number
-            v-model="formData.energy"
-            :min="0"
-            :precision="4"
-            placeholder="请输入电量"
-            style="width: 100%"
-          />
-          <span style="margin-left: 10px">kWh</span>
-        </el-form-item>
-        <el-form-item label="金额" prop="amount">
-          <el-input-number
-            v-model="formData.amount"
-            :min="0"
-            :precision="2"
-            placeholder="请输入金额"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="车辆" prop="vehicleId">
-          <el-select
-            v-model="formData.vehicleId"
-            placeholder="请选择车辆"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="vehicle in vehicles"
-              :key="vehicle.id"
-              :label="vehicle.name"
-              :value="vehicle.id"
-            />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="handleClose">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
-          确定
-        </el-button>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
-import { Plus } from "@element-plus/icons-vue";
+import { Plus } from "lucide-vue-next";
 import {
   electricVehicleApi,
   electricVehicleChargingRecordApi
@@ -143,22 +8,23 @@ import {
 import type {
   ElectricVehicleDto,
   ElectricVehicleChargingRecordDto,
-  CreateUpdateElectricVehicleChargingRecordDto,
-  PagedResultDto
+  CreateUpdateElectricVehicleChargingRecordDto
 } from "@/types/api";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
+import { formatMoney } from "@/utils/format";
 
 const loading = ref(false);
 const submitting = ref(false);
 const dialogVisible = ref(false);
-const formRef = ref<FormInstance>();
 const tableData = ref<ElectricVehicleChargingRecordDto[]>([]);
 const vehicles = ref<ElectricVehicleDto[]>([]);
 
-const pagination = reactive({
-  pageSize: 10,
-  currentPage: 1,
-  total: 0
-});
+const pagination = reactive({ pageSize: 10, currentPage: 1, total: 0 });
 
 const formData = ref<CreateUpdateElectricVehicleChargingRecordDto>({
   chargingDate: "",
@@ -168,116 +34,90 @@ const formData = ref<CreateUpdateElectricVehicleChargingRecordDto>({
 });
 
 const currentEditId = ref<string | null>(null);
-
 const dialogTitle = ref("新增充电记录");
 
-const formRules: FormRules = {
-  chargingDate: [{ required: true, message: "请选择日期", trigger: "change" }],
-  amount: [
-    { required: true, message: "请输入金额", trigger: "blur" },
-    { type: "number", min: 0, message: "金额不能为负数", trigger: "blur" }
-  ],
-  vehicleId: [{ required: true, message: "请选择车辆", trigger: "change" }]
-};
-
-const loadVehicles = async () => {
+async function loadVehicles() {
   try {
-    const result = await electricVehicleApi.getVehicles({
-      pageSize: 1000
-    });
-    vehicles.value = result.items;
+    const result = await electricVehicleApi.getVehicles({ pageSize: 1000 });
+    vehicles.value = result.items || [];
   } catch (error) {
-    console.error("加载车辆列表失败:", error);
-    ElMessage.error("加载车辆列表失败");
+    toast.error(extractErrorMessage(error, "加载车辆列表失败"));
   }
-};
+}
 
-const loadTableData = async () => {
+async function loadTableData() {
   loading.value = true;
   try {
     const result = await electricVehicleChargingRecordApi.getChargingRecords({
       pageIndex: pagination.currentPage,
       pageSize: pagination.pageSize
     });
-    tableData.value = result.items;
-    pagination.total = result.totalCount;
-
-    tableData.value.sort(
+    tableData.value = (result.items || []).sort(
       (a, b) =>
         new Date(b.chargingDate).getTime() - new Date(a.chargingDate).getTime()
     );
+    pagination.total = result.totalCount || 0;
   } catch (error) {
-    console.error("加载充电数据失败:", error);
-    ElMessage.error("加载充电数据失败");
+    toast.error(extractErrorMessage(error, "加载充电数据失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  loadTableData();
-};
-
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  loadTableData();
-};
-
-const handleCreate = () => {
+function handleCreate() {
   currentEditId.value = null;
-  Object.assign(formData.value, {
+  formData.value = {
     chargingDate: new Date().toISOString().split("T")[0],
     energy: undefined,
     amount: 0,
     vehicleId: vehicles.value.length === 1 ? vehicles.value[0].id : ""
-  });
+  };
   dialogTitle.value = "新增充电记录";
   dialogVisible.value = true;
-};
+}
 
-const handleEdit = (row: ElectricVehicleChargingRecordDto) => {
+function handleEdit(row: ElectricVehicleChargingRecordDto) {
   currentEditId.value = row.id;
-  Object.assign(formData.value, {
-    chargingDate: row.chargingDate,
+  formData.value = {
+    chargingDate: row.chargingDate ? row.chargingDate.split("T")[0] : "",
     energy: row.energy,
     amount: row.amount,
     vehicleId: row.vehicleId
-  });
+  };
   dialogTitle.value = "编辑充电记录";
   dialogVisible.value = true;
-};
+}
 
-const handleDelete = async (row: ElectricVehicleChargingRecordDto) => {
+async function handleDelete(row: ElectricVehicleChargingRecordDto) {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: "确定要删除这条充电记录吗？",
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(`确定要删除充电记录吗？`, "删除确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
     await electricVehicleChargingRecordApi.deleteChargingRecord(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     loadTableData();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除失败:", error);
-      ElMessage.error("删除失败");
-    }
+    toast.error(extractErrorMessage(error, "删除失败"));
   }
-};
+}
 
-const handleClose = () => {
-  dialogVisible.value = false;
-  formRef.value?.clearValidate();
-};
-
-const handleSubmit = async () => {
-  if (!formRef.value) return;
-
-  const valid = await formRef.value.validate();
-  if (!valid) return;
+async function handleSubmit() {
+  if (!formData.value.chargingDate) {
+    toast.warning("请选择日期");
+    return;
+  }
+  if (formData.value.amount === undefined || formData.value.amount < 0) {
+    toast.warning("金额不能为负数");
+    return;
+  }
+  if (!formData.value.vehicleId) {
+    toast.warning("请选择车辆");
+    return;
+  }
 
   submitting.value = true;
   try {
@@ -286,23 +126,21 @@ const handleSubmit = async () => {
         currentEditId.value,
         formData.value
       );
-      ElMessage.success("更新成功");
+      toast.success("更新成功");
     } else {
       await electricVehicleChargingRecordApi.createChargingRecord(
         formData.value
       );
-      ElMessage.success("创建成功");
+      toast.success("创建成功");
     }
-
     dialogVisible.value = false;
     loadTableData();
   } catch (error) {
-    console.error("保存失败:", error);
-    ElMessage.error("保存失败");
+    toast.error(extractErrorMessage(error, "保存失败"));
   } finally {
     submitting.value = false;
   }
-};
+}
 
 onMounted(() => {
   loadVehicles();
@@ -310,19 +148,129 @@ onMounted(() => {
 });
 </script>
 
-<style scoped>
-.charging-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">充电记录</h1>
+      <button type="button" class="btn btn-primary btn-sm" @click="handleCreate">
+        <Plus class="h-4 w-4" />
+        新增
+      </button>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body">
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-</style>
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>金额</th>
+                <th>电量</th>
+                <th>车辆</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td class="whitespace-nowrap">
+                  {{ row.chargingDate ? row.chargingDate.split("T")[0] : "-" }}
+                </td>
+                <td class="font-semibold text-emerald-700">
+                  {{ formatMoney(row.amount) }}
+                </td>
+                <td>{{ row.energy ? `${row.energy.toFixed(4)} kWh` : "-" }}</td>
+                <td>{{ row.vehicle?.name || "-" }}</td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="handleEdit(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-2"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="loadTableData"
+        />
+      </template>
+    </div>
+
+    <AppModal v-model="dialogVisible" :title="dialogTitle">
+      <div class="space-y-4">
+        <div>
+          <label class="label">日期 *</label>
+          <input v-model="formData.chargingDate" type="date" class="input" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label">电量 (kWh)</label>
+            <input
+              v-model.number="formData.energy"
+              type="number"
+              step="0.0001"
+              min="0"
+              placeholder="请输入电量"
+              class="input"
+            />
+          </div>
+          <div>
+            <label class="label">金额 (元) *</label>
+            <input
+              v-model.number="formData.amount"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="请输入金额"
+              class="input"
+            />
+          </div>
+        </div>
+        <div>
+          <label class="label">车辆 *</label>
+          <select v-model="formData.vehicleId" class="select">
+            <option value="">请选择车辆</option>
+            <option v-for="v in vehicles" :key="v.id" :value="v.id">
+              {{ v.name }}
+            </option>
+          </select>
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="dialogVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="submitting"
+          @click="handleSubmit"
+        >
+          {{ submitting ? "提交中..." : "确定" }}
+        </button>
+      </template>
+    </AppModal>
+  </div>
+</template>

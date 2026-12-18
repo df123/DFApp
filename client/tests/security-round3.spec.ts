@@ -334,7 +334,7 @@ test.describe("UI 登录与修改密码对话框", () => {
     const row = page.locator("tr", { hasText: DATA.testUser }).first();
     await row.getByRole("button", { name: "修改密码" }).click();
 
-    const dialog = page.locator(".el-dialog").filter({ hasText: "修改密码" });
+    const dialog = page.locator('[role="dialog"]').filter({ hasText: "修改密码" });
     await expect(dialog).toBeVisible();
     // 目标不是当前登录用户 → 不显示原密码字段
     await expect(dialog.getByText("原密码")).toHaveCount(0);
@@ -359,7 +359,7 @@ test.describe("UI 登录与修改密码对话框", () => {
     const row = page.locator("tr", { hasText: ADMIN_USER }).first();
     await row.getByRole("button", { name: "修改密码" }).click();
 
-    const dialog = page.locator(".el-dialog").filter({ hasText: "修改密码" });
+    const dialog = page.locator('[role="dialog"]').filter({ hasText: "修改密码" });
     await expect(dialog).toBeVisible();
     // 目标是当前登录用户 → 显示原密码字段
     await expect(dialog.getByText("原密码", { exact: true })).toBeVisible();
@@ -383,7 +383,7 @@ test.describe("UI 登录与修改密码对话框", () => {
 
     // 改回原密码，保持环境一致
     await row.getByRole("button", { name: "修改密码" }).click();
-    const dialog2 = page.locator(".el-dialog").filter({ hasText: "修改密码" });
+    const dialog2 = page.locator('[role="dialog"]').filter({ hasText: "修改密码" });
     await dialog2.getByPlaceholder("请输入当前登录用户的原密码").fill(ADMIN_TMP_PW);
     await dialog2.getByPlaceholder("请输入新密码").fill(ADMIN_PW);
     await dialog2.getByPlaceholder("请再次输入新密码").fill(ADMIN_PW);

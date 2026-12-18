@@ -1,43 +1,35 @@
-<h1>vue-pure-admin精简版（非国际化版本）</h1>
+# DFApp Web 前端
 
-[![license](https://img.shields.io/github/license/pure-admin/vue-pure-admin.svg)](LICENSE)
+基于 **Vue 3 + TypeScript + Tailwind CSS v4** 的轻量级个人应用前端，面向移动端与桌面端自适应。
 
-**中文** | [English](./README.en-US.md)
+## 核心依赖
 
-## 介绍
+- **框架与路由**：`vue`、`vue-router`
+- **样式与图标**：`tailwindcss`（`@tailwindcss/vite`）、`lucide-vue-next`
+- **网络与实时通信**：`axios`、`@microsoft/signalr`
+- **图表与日期**：`chart.js`、`dayjs`
 
-精简版是基于 [vue-pure-admin](https://github.com/pure-admin/vue-pure-admin) 提炼出的架子，包含主体功能，更适合实际项目开发，打包后的大小在全局引入 [element-plus](https://element-plus.org) 的情况下仍然低于 `2.3MB`，并且会永久同步完整版的代码。开启 `brotli` 压缩和 `cdn` 替换本地库模式后，打包大小低于 `350kb`
+## 本地开发
 
-## 版本选择
+在 `client/` 目录运行：
 
-当前是非国际化版本，如果您需要国际化版本 [请点击](https://github.com/pure-admin/pure-admin-thin/tree/i18n)
+```bash
+pnpm install
+pnpm dev
+```
 
-## 配套视频
+默认监听端口 `9949`，通过 `vite.config.ts` 将 `/api` 与 `/hubs` 代理到 `.env` 中的 `VITE_API_BASE_URL`（默认 `http://localhost:44369`）。
 
-[点我查看 UI 设计](https://www.bilibili.com/video/BV17g411T7rq)  
-[点我查看快速开发教程](https://www.bilibili.com/video/BV1kg411v7QT)
+## 质量检查与构建
 
-## 配套保姆级文档
+```bash
+pnpm typecheck
+pnpm lint:check
+pnpm build
+```
 
-[点我查看 vue-pure-admin 文档](https://pure-admin.cn/)  
-[点我查看 @pureadmin/utils 文档](https://pure-admin-utils.netlify.app)
+## 生产部署
 
-## 高级服务
-
-[点我查看详情](https://pure-admin.cn/pages/service/)
-
-## 预览
-
-[查看预览](https://pure-admin-thin.netlify.app/#/login)
-
-## 维护者
-
-[xiaoxian521](https://github.com/xiaoxian521)
-
-## ⚠️ 注意
-
-精简版不接受任何 `issues` 和 `pr`，如果有问题请到完整版 [issues](https://github.com/pure-admin/vue-pure-admin/issues/new/choose) 去提，谢谢！
-
-## 许可证
-
-[MIT © 2020-present, pure-admin](./LICENSE)
+- 生产构建全部使用同域相对路径（`/api`、`/hubs`），不包含任何私有地址或密钥。
+- 若需按环境覆盖非敏感标题等配置，可在静态根目录放置 `/config.json`（参考 `public/config.json`）。
+- 推送 `master` 分支后，GitHub Actions 会自动构建 `dist/` 并打包为 `DFApp-web.tar.gz` 上传至 Release；服务端运行 `docs/scripts/publish-vue.sh` 即可完成下载解压部署（会保留本地 `config.json`）。

@@ -13,6 +13,7 @@ export interface PagedRequestDto {
   pageIndex?: number;
   pageSize?: number;
   sorting?: string;
+  filter?: string;
 }
 
 // ABP 标准分页响应

@@ -1,210 +1,34 @@
-<template>
-  <div class="statistics-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">统计分析</span>
-        </div>
-      </template>
-
-      <el-row :gutter="20" style="margin-bottom: 20px">
-        <el-col :xs="24" :md="12">
-          <el-radio-group v-model="timeRange" @change="handleTimeRangeChange">
-            <el-radio-button label="all">全部时间</el-radio-button>
-            <el-radio-button label="30">最近30天</el-radio-button>
-            <el-radio-button label="90">最近90天</el-radio-button>
-            <el-radio-button label="365">最近一年</el-radio-button>
-            <el-radio-button label="custom">自定义</el-radio-button>
-          </el-radio-group>
-        </el-col>
-        <el-col :xs="24" :md="12">
-          <el-date-picker
-            v-if="timeRange === 'custom'"
-            v-model="customDateRange"
-            type="daterange"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            value-format="YYYY-MM-DD"
-            style="width: 100%"
-            @change="handleCustomDateChange"
-          />
-        </el-col>
-      </el-row>
-
-      <el-row :gutter="20">
-        <el-col :xs="24" :sm="12" :md="6">
-          <el-card class="stat-card">
-            <el-statistic
-              title="电车总花费"
-              :value="Number(data?.electricVehicleTotalCost?.toFixed(2) ?? 0)"
-              prefix="￥"
-            />
-          </el-card>
-        </el-col>
-        <el-col :xs="24" :sm="12" :md="6">
-          <el-card class="stat-card">
-            <el-statistic
-              title="电车行驶里程"
-              :value="Number(data?.electricVehicleMileage?.toFixed(0) ?? 0)"
-              suffix="km"
-            />
-          </el-card>
-        </el-col>
-        <el-col :xs="24" :sm="12" :md="6">
-          <el-card class="stat-card">
-            <el-statistic
-              title="电车每公里成本"
-              :value="Number(data?.electricVehicleCostPerKm?.toFixed(2) ?? 0)"
-              prefix="￥"
-            />
-          </el-card>
-        </el-col>
-        <el-col :xs="24" :sm="12" :md="6">
-          <el-card class="stat-card">
-            <el-statistic
-              title="节省金额"
-              :value="Number(data?.savings?.toFixed(2) ?? 0)"
-              prefix="￥"
-              :value-style="{ color: '#67C23A' }"
-            />
-          </el-card>
-        </el-col>
-      </el-row>
-
-      <el-divider>成本对比图表</el-divider>
-
-      <el-row :gutter="20">
-        <el-col :xs="24" :md="12">
-          <el-card>
-            <template #header>
-              <span class="card-title">油电成本对比</span>
-            </template>
-            <div ref="comparisonChartRef" style="width: 100%; height: 400px" />
-          </el-card>
-        </el-col>
-        <el-col :xs="24" :md="12">
-          <el-card>
-            <template #header>
-              <span class="card-title">成本构成分析</span>
-            </template>
-            <div
-              ref="costBreakdownChartRef"
-              style="width: 100%; height: 400px"
-            />
-          </el-card>
-        </el-col>
-      </el-row>
-
-      <el-divider>电费油费对比</el-divider>
-
-      <el-row :gutter="20">
-        <el-col :span="24">
-          <el-card>
-            <template #header>
-              <span class="card-title">电费油费对比</span>
-            </template>
-            <div
-              ref="fuelCostComparisonChartRef"
-              style="width: 100%; height: 400px"
-            />
-          </el-card>
-        </el-col>
-      </el-row>
-
-      <el-divider>油电对比分析</el-divider>
-
-      <el-row :gutter="20">
-        <el-col :xs="24" :md="12">
-          <el-card>
-            <template #header>
-              <span class="card-title">电车成本明细</span>
-            </template>
-            <el-descriptions :column="2" border>
-              <el-descriptions-item label="充电费用">
-                ￥{{ data?.electricChargingCost?.toFixed(2) }}
-              </el-descriptions-item>
-              <el-descriptions-item label="其他费用">
-                ￥{{ data?.electricOtherCost?.toFixed(2) }}
-              </el-descriptions-item>
-              <el-descriptions-item label="每公里成本">
-                ￥{{ data?.electricVehicleCostPerKm?.toFixed(2) }}
-              </el-descriptions-item>
-            </el-descriptions>
-          </el-card>
-        </el-col>
-        <el-col :xs="24" :md="12">
-          <el-card>
-            <template #header>
-              <span class="card-title">油车成本（相同里程）</span>
-            </template>
-            <el-descriptions :column="2" border>
-              <el-descriptions-item label="油费">
-                ￥{{ data?.oilVehicleFuelCost?.toFixed(2) }}
-              </el-descriptions-item>
-              <el-descriptions-item label="每公里成本">
-                ￥{{ data?.oilVehicleCostPerKm?.toFixed(3) }}
-              </el-descriptions-item>
-              <el-descriptions-item label="总花费">
-                ￥{{ data?.oilVehicleTotalCost?.toFixed(2) }}
-              </el-descriptions-item>
-            </el-descriptions>
-          </el-card>
-        </el-col>
-      </el-row>
-
-      <el-divider>油车参数</el-divider>
-
-      <el-descriptions :column="3" border>
-        <el-descriptions-item label="省份">
-          {{ data?.province }}
-        </el-descriptions-item>
-        <el-descriptions-item label="汽油标号">
-          {{ data?.gasolineGrade }}号
-        </el-descriptions-item>
-        <el-descriptions-item label="百公里油耗">
-          {{ data?.fuelConsumption }}升
-        </el-descriptions-item>
-        <el-descriptions-item label="最新油价（参考）">
-          ￥{{ data?.currentGasolinePrice?.toFixed(2) }}/升
-        </el-descriptions-item>
-        <el-descriptions-item label="计算说明" :span="3">
-          油车费用根据充电日期对应的实际油价计算，而非使用单一最新油价
-        </el-descriptions-item>
-      </el-descriptions>
-
-      <el-result
-        icon="success"
-        :title="`节省 ￥${data?.savings?.toFixed(2)}`"
-        :sub-title="`节省比例：${data?.savingsPercentage?.toFixed(1)}%`"
-      />
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { ref, onMounted, onUnmounted, nextTick } from "vue";
+import Chart from "chart.js/auto";
 import { electricVehicleCostApi } from "@/api/electric-vehicle";
 import type { OilCostComparisonDto } from "@/types/api";
-import * as echarts from "echarts";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
 
 const data = ref<OilCostComparisonDto | null>(null);
 const loading = ref(false);
 const timeRange = ref("all");
-const customDateRange = ref<[string, string] | null>(null);
+const customStart = ref("");
+const customEnd = ref("");
 
-const comparisonChartRef = ref<HTMLElement | null>(null);
-const costBreakdownChartRef = ref<HTMLElement | null>(null);
-const fuelCostComparisonChartRef = ref<HTMLElement | null>(null);
-let comparisonChartInstance: echarts.ECharts | null = null;
-let costBreakdownChartInstance: echarts.ECharts | null = null;
-let fuelCostComparisonChartInstance: echarts.ECharts | null = null;
+const comparisonCanvas = ref<HTMLCanvasElement | null>(null);
+const breakdownCanvas = ref<HTMLCanvasElement | null>(null);
+const fuelComparisonCanvas = ref<HTMLCanvasElement | null>(null);
 
-const today = new Date();
-const thirtyDaysAgo = new Date(today);
-thirtyDaysAgo.setDate(today.getDate() - 30);
+let comparisonChart: Chart | null = null;
+let breakdownChart: Chart | null = null;
+let fuelComparisonChart: Chart | null = null;
 
-const getDateRange = () => {
+const rangeOptions = [
+  { label: "全部时间", value: "all" },
+  { label: "最近30天", value: "30" },
+  { label: "最近90天", value: "90" },
+  { label: "最近一年", value: "365" },
+  { label: "自定义", value: "custom" }
+];
+
+function getDateRange() {
   const now = new Date();
   let startDate: Date;
 
@@ -219,32 +43,180 @@ const getDateRange = () => {
   } else if (timeRange.value === "365") {
     startDate = new Date(now);
     startDate.setDate(now.getDate() - 365);
-  } else if (timeRange.value === "custom" && customDateRange.value) {
+  } else if (timeRange.value === "custom" && customStart.value && customEnd.value) {
     return {
-      startDate: customDateRange.value[0],
-      endDate: customDateRange.value[1]
+      startDate: customStart.value,
+      endDate: customEnd.value
     };
   } else {
-    startDate = thirtyDaysAgo;
+    startDate = new Date(now);
+    startDate.setDate(now.getDate() - 30);
   }
 
   return {
     startDate: startDate.toISOString().split("T")[0],
     endDate: now.toISOString().split("T")[0]
   };
-};
+}
 
-const handleTimeRangeChange = () => {
-  loadData();
-};
+function destroyCharts() {
+  comparisonChart?.destroy();
+  comparisonChart = null;
+  breakdownChart?.destroy();
+  breakdownChart = null;
+  fuelComparisonChart?.destroy();
+  fuelComparisonChart = null;
+}
 
-const handleCustomDateChange = () => {
-  if (customDateRange.value) {
-    loadData();
+function renderCharts() {
+  if (!data.value) return;
+  destroyCharts();
+
+  const evTotal = Number(data.value.electricVehicleTotalCost || 0);
+  const oilTotal = Number(data.value.oilVehicleTotalCost || 0);
+  const evPerKm = Number((data.value.electricVehicleCostPerKm || 0).toFixed(2));
+  const oilPerKm = Number((data.value.oilVehicleCostPerKm || 0).toFixed(2));
+
+  if (comparisonCanvas.value) {
+    comparisonChart = new Chart(comparisonCanvas.value, {
+      type: "bar",
+      data: {
+        labels: ["总成本", "每公里成本"],
+        datasets: [
+          {
+            label: "电车总成本",
+            data: [evTotal, null],
+            backgroundColor: "rgba(16, 185, 129, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "油车总成本",
+            data: [oilTotal, null],
+            backgroundColor: "rgba(244, 63, 94, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "电车每公里成本",
+            data: [null, evPerKm],
+            backgroundColor: "rgba(52, 211, 153, 0.85)",
+            yAxisID: "y1"
+          },
+          {
+            label: "油车每公里成本",
+            data: [null, oilPerKm],
+            backgroundColor: "rgba(251, 113, 133, 0.85)",
+            yAxisID: "y1"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            type: "linear",
+            position: "left",
+            beginAtZero: true,
+            title: { display: true, text: "总成本 (元)" }
+          },
+          y1: {
+            type: "linear",
+            position: "right",
+            beginAtZero: true,
+            grid: { drawOnChartArea: false },
+            title: { display: true, text: "每公里 (元)" }
+          }
+        }
+      }
+    });
   }
-};
 
-const loadData = async () => {
+  if (breakdownCanvas.value) {
+    breakdownChart = new Chart(breakdownCanvas.value, {
+      type: "doughnut",
+      data: {
+        labels: ["充电费用", "其他费用"],
+        datasets: [
+          {
+            data: [
+              Number(data.value.electricChargingCost || 0),
+              Number(data.value.electricOtherCost || 0)
+            ],
+            backgroundColor: ["#10b981", "#f59e0b"],
+            borderWidth: 2,
+            borderColor: "#ffffff"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false
+      }
+    });
+  }
+
+  if (fuelComparisonCanvas.value) {
+    const mileage = data.value.electricVehicleMileage || 1;
+    const evFuel = Number(data.value.electricChargingCost || 0);
+    const oilFuel = Number(data.value.oilVehicleFuelCost || 0);
+    const evFuelPerKm = Number((evFuel / mileage).toFixed(2));
+    const oilFuelPerKm = Number((oilFuel / mileage).toFixed(2));
+
+    fuelComparisonChart = new Chart(fuelComparisonCanvas.value, {
+      type: "bar",
+      data: {
+        labels: ["总费用", "每公里成本"],
+        datasets: [
+          {
+            label: "电费总费用",
+            data: [evFuel, null],
+            backgroundColor: "rgba(16, 185, 129, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "油费总费用",
+            data: [oilFuel, null],
+            backgroundColor: "rgba(244, 63, 94, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "电费每公里成本",
+            data: [null, evFuelPerKm],
+            backgroundColor: "rgba(110, 231, 183, 0.85)",
+            yAxisID: "y1"
+          },
+          {
+            label: "油费每公里成本",
+            data: [null, oilFuelPerKm],
+            backgroundColor: "rgba(253, 164, 175, 0.85)",
+            yAxisID: "y1"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            type: "linear",
+            position: "left",
+            beginAtZero: true,
+            title: { display: true, text: "总费用 (元)" }
+          },
+          y1: {
+            type: "linear",
+            position: "right",
+            beginAtZero: true,
+            grid: { drawOnChartArea: false },
+            title: { display: true, text: "每公里 (元)" }
+          }
+        }
+      }
+    });
+  }
+}
+
+async function loadData() {
   loading.value = true;
   try {
     const { startDate, endDate } = getDateRange();
@@ -253,323 +225,208 @@ const loadData = async () => {
       endDate
     });
     await nextTick();
-    updateCharts();
+    renderCharts();
   } catch (error) {
-    console.error("加载对比数据失败:", error);
+    toast.error(extractErrorMessage(error, "加载对比数据失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-const updateCharts = () => {
-  if (!data.value) return;
-
-  if (comparisonChartRef.value && !comparisonChartInstance) {
-    comparisonChartInstance = echarts.init(comparisonChartRef.value);
+function selectRange(val: string) {
+  timeRange.value = val;
+  if (val !== "custom") {
+    loadData();
   }
-  if (costBreakdownChartRef.value && !costBreakdownChartInstance) {
-    costBreakdownChartInstance = echarts.init(costBreakdownChartRef.value);
-  }
-  if (fuelCostComparisonChartRef.value && !fuelCostComparisonChartInstance) {
-    fuelCostComparisonChartInstance = echarts.init(
-      fuelCostComparisonChartRef.value
-    );
-  }
+}
 
-  const comparisonOption = {
-    tooltip: {
-      trigger: "axis",
-      axisPointer: {
-        type: "shadow"
-      }
-    },
-    legend: {
-      type: "scroll",
-      top: 0,
-      data: ["电车总成本", "油车总成本", "电车每公里成本", "油车每公里成本"]
-    },
-    grid: {
-      left: "3%",
-      right: 110,
-      top: 60,
-      bottom: "3%",
-      containLabel: true
-    },
-    xAxis: {
-      type: "category",
-      data: ["总成本", "每公里成本"]
-    },
-    yAxis: [
-      {
-        type: "value",
-        name: "总成本（元）",
-        position: "left",
-        axisLabel: {
-          formatter: "{value} 元"
-        }
-      },
-      {
-        type: "value",
-        name: "每公里成本（元）",
-        position: "right",
-        axisLabel: {
-          formatter: "{value} 元"
-        }
-      }
-    ],
-    series: [
-      {
-        name: "电车总成本",
-        type: "bar",
-        data: [data.value.electricVehicleTotalCost || 0, null],
-        itemStyle: {
-          color: "#67C23A"
-        },
-        yAxisIndex: 0
-      },
-      {
-        name: "油车总成本",
-        type: "bar",
-        data: [data.value.oilVehicleTotalCost || 0, null],
-        itemStyle: {
-          color: "#F56C6C"
-        },
-        yAxisIndex: 0
-      },
-      {
-        name: "电车每公里成本",
-        type: "bar",
-        data: [null, (data.value.electricVehicleCostPerKm || 0).toFixed(2)],
-        itemStyle: {
-          color: "#95D475"
-        },
-        yAxisIndex: 1
-      },
-      {
-        name: "油车每公里成本",
-        type: "bar",
-        data: [null, (data.value.oilVehicleCostPerKm || 0).toFixed(2)],
-        itemStyle: {
-          color: "#F89898"
-        },
-        yAxisIndex: 1
-      }
-    ]
-  };
-
-  const breakdownOption = {
-    tooltip: {
-      trigger: "item",
-      formatter: "{a} <br/>{b}: {c} 元"
-    },
-    legend: {
-      type: "scroll",
-      orient: "vertical",
-      left: "left"
-    },
-    series: [
-      {
-        name: "电车成本构成",
-        type: "pie",
-        radius: ["40%", "70%"],
-        avoidLabelOverlap: false,
-        itemStyle: {
-          borderRadius: 10,
-          borderColor: "#fff",
-          borderWidth: 2
-        },
-        label: {
-          show: true,
-          formatter: "{b}: {c}元 ({d}%)"
-        },
-        labelLine: {
-          show: true
-        },
-        data: [
-          {
-            value: data.value.electricChargingCost || 0,
-            name: "充电费用",
-            itemStyle: { color: "#91CC75" }
-          },
-          {
-            value: data.value.electricOtherCost || 0,
-            name: "其他费用",
-            itemStyle: { color: "#FAC858" }
-          }
-        ]
-      }
-    ]
-  };
-
-  const fuelCostComparisonOption = {
-    tooltip: {
-      trigger: "axis",
-      axisPointer: {
-        type: "shadow"
-      }
-    },
-    legend: {
-      type: "scroll",
-      data: ["电费总费用", "油费总费用", "电费每公里成本", "油费每公里成本"]
-    },
-    grid: {
-      left: "3%",
-      right: "4%",
-      bottom: "3%",
-      containLabel: true
-    },
-    xAxis: {
-      type: "category",
-      data: ["总费用", "每公里成本"]
-    },
-    yAxis: [
-      {
-        type: "value",
-        name: "总费用（元）",
-        position: "left",
-        axisLabel: {
-          formatter: "{value} 元"
-        }
-      },
-      {
-        type: "value",
-        name: "每公里成本（元）",
-        position: "right",
-        axisLabel: {
-          formatter: "{value} 元"
-        }
-      }
-    ],
-    series: [
-      {
-        name: "电费总费用",
-        type: "bar",
-        data: [data.value.electricChargingCost || 0, null],
-        itemStyle: {
-          color: "#91CC75"
-        },
-        label: {
-          show: true,
-          position: "top",
-          formatter: (params: any) => {
-            return params.value ? `${params.value.toFixed(2)} 元` : "";
-          }
-        },
-        yAxisIndex: 0
-      },
-      {
-        name: "油费总费用",
-        type: "bar",
-        data: [data.value.oilVehicleFuelCost || 0, null],
-        itemStyle: {
-          color: "#F56C6C"
-        },
-        label: {
-          show: true,
-          position: "top",
-          formatter: (params: any) => {
-            return params.value ? `${params.value.toFixed(2)} 元` : "";
-          }
-        },
-        yAxisIndex: 0
-      },
-      {
-        name: "电费每公里成本",
-        type: "bar",
-        data: [
-          null,
-          (
-            (data.value.electricChargingCost || 0) /
-            (data.value.electricVehicleMileage || 1)
-          ).toFixed(2)
-        ],
-        itemStyle: {
-          color: "#B3E19D"
-        },
-        label: {
-          show: true,
-          position: "top",
-          formatter: (params: any) => {
-            return params.value ? `${params.value} 元` : "";
-          }
-        },
-        yAxisIndex: 1
-      },
-      {
-        name: "油费每公里成本",
-        type: "bar",
-        data: [
-          null,
-          (
-            (data.value.oilVehicleFuelCost || 0) /
-            (data.value.electricVehicleMileage || 1)
-          ).toFixed(2)
-        ],
-        itemStyle: {
-          color: "#F89898"
-        },
-        label: {
-          show: true,
-          position: "top",
-          formatter: (params: any) => {
-            return params.value ? `${params.value} 元` : "";
-          }
-        },
-        yAxisIndex: 1
-      }
-    ]
-  };
-
-  if (comparisonChartInstance) {
-    comparisonChartInstance.setOption(comparisonOption, true);
+function onCustomDateChange() {
+  if (customStart.value && customEnd.value) {
+    loadData();
   }
-  if (costBreakdownChartInstance) {
-    costBreakdownChartInstance.setOption(breakdownOption, true);
-  }
-  if (fuelCostComparisonChartInstance) {
-    fuelCostComparisonChartInstance.setOption(fuelCostComparisonOption, true);
-  }
-};
-
-watch(
-  () => data.value,
-  () => {
-    if (data.value) {
-      updateCharts();
-    }
-  }
-);
-
-const handleResize = () => {
-  comparisonChartInstance?.resize();
-  costBreakdownChartInstance?.resize();
-  fuelCostComparisonChartInstance?.resize();
-};
+}
 
 onMounted(() => {
-  window.addEventListener("resize", handleResize);
   loadData();
 });
 
 onUnmounted(() => {
-  window.removeEventListener("resize", handleResize);
-  comparisonChartInstance?.dispose();
-  costBreakdownChartInstance?.dispose();
-  fuelCostComparisonChartInstance?.dispose();
+  destroyCharts();
 });
 </script>
 
-<style scoped>
-.statistics-container {
-  padding: 20px;
-}
+<template>
+  <div class="space-y-4">
+    <div class="card">
+      <div class="card-header">
+        <h1 class="card-title">统计分析</h1>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="opt in rangeOptions"
+            :key="opt.value"
+            type="button"
+            :class="[
+              'btn btn-sm',
+              timeRange === opt.value ? 'btn-primary' : 'btn-secondary'
+            ]"
+            @click="selectRange(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
 
-.stat-card {
-  text-align: center;
-}
+      <div class="card-body space-y-5">
+        <div
+          v-if="timeRange === 'custom'"
+          class="flex flex-wrap items-center gap-2.5"
+        >
+          <input
+            v-model="customStart"
+            type="date"
+            class="input w-40"
+            @change="onCustomDateChange"
+          />
+          <span class="text-xs text-slate-400">至</span>
+          <input
+            v-model="customEnd"
+            type="date"
+            class="input w-40"
+            @change="onCustomDateChange"
+          />
+        </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-</style>
+        <AppLoading v-if="loading && !data" />
+
+        <template v-else>
+          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/70">
+              <div class="text-xs text-slate-500">电车总花费</div>
+              <div class="mt-1 text-xl font-bold text-slate-900">
+                ¥{{ Number(data?.electricVehicleTotalCost ?? 0).toFixed(2) }}
+              </div>
+            </div>
+            <div class="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/70">
+              <div class="text-xs text-slate-500">电车行驶里程</div>
+              <div class="mt-1 text-xl font-bold text-slate-900">
+                {{ Number(data?.electricVehicleMileage ?? 0).toFixed(0) }} km
+              </div>
+            </div>
+            <div class="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/70">
+              <div class="text-xs text-slate-500">电车每公里成本</div>
+              <div class="mt-1 text-xl font-bold text-slate-900">
+                ¥{{ Number(data?.electricVehicleCostPerKm ?? 0).toFixed(2) }}
+              </div>
+            </div>
+            <div
+              class="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200/70"
+            >
+              <div class="text-xs text-emerald-700">节省金额</div>
+              <div class="mt-1 text-xl font-bold text-emerald-700">
+                ¥{{ Number(data?.savings ?? 0).toFixed(2) }}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div class="rounded-xl border border-slate-200 p-4">
+              <h2 class="mb-3 text-sm font-semibold text-slate-800">
+                油电成本对比
+              </h2>
+              <div class="relative h-72 w-full">
+                <canvas ref="comparisonCanvas" />
+              </div>
+            </div>
+            <div class="rounded-xl border border-slate-200 p-4">
+              <h2 class="mb-3 text-sm font-semibold text-slate-800">
+                成本构成分析
+              </h2>
+              <div class="relative h-72 w-full">
+                <canvas ref="breakdownCanvas" />
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 p-4">
+            <h2 class="mb-3 text-sm font-semibold text-slate-800">
+              电费油费对比
+            </h2>
+            <div class="relative h-72 w-full">
+              <canvas ref="fuelComparisonCanvas" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div class="rounded-xl border border-slate-200 p-4 text-sm">
+              <h3 class="mb-2.5 font-semibold text-slate-800">电车成本明细</h3>
+              <dl class="space-y-1.5 text-slate-600">
+                <div class="flex justify-between">
+                  <dt>充电费用</dt>
+                  <dd class="font-medium text-slate-900">
+                    ¥{{ data?.electricChargingCost?.toFixed(2) ?? "0.00" }}
+                  </dd>
+                </div>
+                <div class="flex justify-between">
+                  <dt>其他费用</dt>
+                  <dd class="font-medium text-slate-900">
+                    ¥{{ data?.electricOtherCost?.toFixed(2) ?? "0.00" }}
+                  </dd>
+                </div>
+                <div class="flex justify-between">
+                  <dt>每公里成本</dt>
+                  <dd class="font-medium text-slate-900">
+                    ¥{{ data?.electricVehicleCostPerKm?.toFixed(2) ?? "0.00" }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="rounded-xl border border-slate-200 p-4 text-sm">
+              <h3 class="mb-2.5 font-semibold text-slate-800">
+                油车成本（相同里程）
+              </h3>
+              <dl class="space-y-1.5 text-slate-600">
+                <div class="flex justify-between">
+                  <dt>油费</dt>
+                  <dd class="font-medium text-slate-900">
+                    ¥{{ data?.oilVehicleFuelCost?.toFixed(2) ?? "0.00" }}
+                  </dd>
+                </div>
+                <div class="flex justify-between">
+                  <dt>每公里成本</dt>
+                  <dd class="font-medium text-slate-900">
+                    ¥{{ data?.oilVehicleCostPerKm?.toFixed(3) ?? "0.000" }}
+                  </dd>
+                </div>
+                <div class="flex justify-between">
+                  <dt>总花费</dt>
+                  <dd class="font-medium text-slate-900">
+                    ¥{{ data?.oilVehicleTotalCost?.toFixed(2) ?? "0.00" }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div class="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div>省份：{{ data?.province || "-" }}</div>
+              <div>汽油标号：{{ data?.gasolineGrade ?? "-" }}号</div>
+              <div>百公里油耗：{{ data?.fuelConsumption ?? "-" }}升</div>
+              <div>
+                最新参考油价：¥{{
+                  data?.currentGasolinePrice?.toFixed(2) ?? "-"
+                }}/升
+              </div>
+            </div>
+            <p class="mt-2 text-xs text-slate-500">
+              油车费用根据充电日期对应的实际油价计算，而非使用单一最新油价。节省比例：{{
+                data?.savingsPercentage?.toFixed(1) ?? "0.0"
+              }}%
+            </p>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+</template>

@@ -85,43 +85,12 @@ export class FileUploadApi {
     return `${window.location.origin}/api/app/file-upload-info/download?id=${id}`;
   }
 
-  // 计算文件 SHA1
+  // 计算文件 SHA1（使用浏览器原生 Web Crypto API，无需 crypto-js）
   async calculateFileSHA1(file: File): Promise<string> {
-    // 动态导入 crypto-js
-    const CryptoJS = await import("crypto-js");
-
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-
-      reader.onload = async event => {
-        try {
-          const buffer = event.target?.result as ArrayBuffer;
-          const wordArray = this.arrayBufferToWordArray(buffer, CryptoJS);
-          const hash = CryptoJS.SHA1(wordArray).toString(CryptoJS.enc.Hex);
-          resolve(hash);
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      reader.onerror = () => reject(new Error("文件读取失败"));
-      reader.readAsArrayBuffer(file);
-    });
-  }
-
-  // ArrayBuffer 转 WordArray (CryptoJS 格式)
-  private arrayBufferToWordArray(buffer: ArrayBuffer, CryptoJS: any): any {
-    const byteArray = new Uint8Array(buffer);
-    const wordArray = [];
-    for (let i = 0; i < byteArray.length; i += 4) {
-      const word =
-        (byteArray[i] << 24) |
-        (byteArray[i + 1] << 16) |
-        (byteArray[i + 2] << 8) |
-        byteArray[i + 3];
-      wordArray.push(word);
-    }
-    return CryptoJS.lib.WordArray.create(wordArray, byteArray.length);
+    const buffer = await file.arrayBuffer();
+    const hashBuffer = await crypto.subtle.digest("SHA-1", buffer);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
   }
 
   // 获取 Cookie

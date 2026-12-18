@@ -1,229 +1,28 @@
-<template>
-  <div class="rss-source-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">RSS源管理</span>
-          <el-button type="primary" @click="handleAdd">新增RSS源</el-button>
-        </div>
-      </template>
-
-      <!-- 搜索表单 -->
-      <el-form :inline="true" :model="searchForm" class="search-form">
-        <el-form-item label="关键词">
-          <el-input
-            v-model="searchForm.filter"
-            placeholder="搜索名称或URL"
-            clearable
-            @clear="handleSearch"
-          />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select
-            v-model="searchForm.isEnabled"
-            placeholder="全部"
-            clearable
-            @change="handleSearch"
-          >
-            <el-option label="启用" :value="true" />
-            <el-option label="禁用" :value="false" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
-          <el-button @click="handleReset">重置</el-button>
-        </el-form-item>
-      </el-form>
-
-      <!-- 表格 -->
-      <el-table
-        v-loading="loading"
-        :data="tableData"
-        stripe
-        style="width: 100%"
-      >
-        <el-table-column prop="name" label="名称" min-width="150" />
-        <el-table-column
-          prop="url"
-          label="URL"
-          min-width="200"
-          show-overflow-tooltip
-        />
-        <el-table-column label="状态" width="80">
-          <template #default="{ row }">
-            <el-tag :type="row.isEnabled ? 'success' : 'info'">
-              {{ row.isEnabled ? "启用" : "禁用" }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="fetchIntervalMinutes"
-          label="抓取间隔(分钟)"
-          width="130"
-        />
-        <el-table-column prop="maxItems" label="最大条目数" width="100" />
-        <el-table-column prop="lastFetchTime" label="最后抓取时间" width="180">
-          <template #default="{ row }">
-            {{ row.lastFetchTime ? formatDate(row.lastFetchTime) : "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column label="抓取状态" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.fetchStatus === 0" type="success">正常</el-tag>
-            <el-tag v-else-if="row.fetchStatus === 1" type="warning"
-              >抓取中</el-tag
-            >
-            <el-tag v-else type="danger">失败</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleTriggerFetch(row)"
-            >
-              立即抓取
-            </el-button>
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleEdit(row)"
-            >
-              编辑
-            </el-button>
-            <el-button
-              size="small"
-              type="danger"
-              link
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <!-- 分页 -->
-      <el-pagination
-        v-model:current-page="pagination.page"
-        v-model:page-size="pagination.pageSize"
-        :total="pagination.total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        style="justify-content: flex-end; margin-top: 20px"
-        @current-change="fetchData"
-        @size-change="fetchData"
-      />
-    </el-card>
-
-    <!-- 新增/编辑对话框 -->
-    <el-dialog
-      v-model="dialogVisible"
-      :title="isEdit ? '编辑RSS源' : '新增RSS源'"
-      width="600px"
-      :close-on-click-modal="false"
-    >
-      <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="formRules"
-        label-width="140px"
-      >
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入RSS源名称" />
-        </el-form-item>
-        <el-form-item label="URL" prop="url">
-          <el-input
-            v-model="formData.url"
-            placeholder="请输入RSS Feed URL"
-            clearable
-          />
-        </el-form-item>
-        <el-form-item label="是否启用" prop="isEnabled">
-          <el-switch v-model="formData.isEnabled" />
-        </el-form-item>
-        <el-form-item label="抓取间隔(分钟)" prop="fetchIntervalMinutes">
-          <el-input-number
-            v-model="formData.fetchIntervalMinutes"
-            :min="1"
-            :max="1440"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="最大条目数" prop="maxItems">
-          <el-input-number
-            v-model="formData.maxItems"
-            :min="1"
-            :max="1000"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="搜索关键词">
-          <el-input
-            v-model="formData.query"
-            placeholder="可选，用于过滤RSS条目"
-            clearable
-          />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input
-            v-model="formData.remark"
-            type="textarea"
-            :rows="2"
-            placeholder="请输入备注信息"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button
-          type="primary"
-          :loading="submitLoading"
-          @click="handleSubmit"
-        >
-          确定
-        </el-button>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
 import { rssSourceApi } from "@/api/rssSource";
 import type { RssSourceDto, CreateUpdateRssSourceDto } from "@/types/business";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
+import { formatDateTime } from "@/utils/format";
 
-// 搜索表单
 const searchForm = reactive({
   filter: "",
   isEnabled: undefined as boolean | undefined
 });
 
-// 分页
-const pagination = reactive({
-  page: 1,
-  pageSize: 20,
-  total: 0
-});
-
-// 表格数据
+const pagination = reactive({ page: 1, pageSize: 20, total: 0 });
 const loading = ref(false);
 const tableData = ref<RssSourceDto[]>([]);
 
-// 对话框
 const dialogVisible = ref(false);
 const isEdit = ref(false);
 const submitLoading = ref(false);
-const formRef = ref<FormInstance>();
 const formData = reactive<CreateUpdateRssSourceDto>({
   name: "",
   url: "",
@@ -233,23 +32,9 @@ const formData = reactive<CreateUpdateRssSourceDto>({
   query: "",
   remark: ""
 });
-
-const formRules: FormRules = {
-  name: [{ required: true, message: "请输入名称", trigger: "blur" }],
-  url: [
-    { required: true, message: "请输入URL", trigger: "blur" },
-    { type: "url", message: "请输入有效的URL", trigger: "blur" }
-  ],
-  fetchIntervalMinutes: [
-    { required: true, message: "请输入抓取间隔", trigger: "blur" }
-  ],
-  maxItems: [{ required: true, message: "请输入最大条目数", trigger: "blur" }]
-};
-
 let currentEditId: number | null = null;
 
-// 获取数据
-const fetchData = async () => {
+async function fetchData() {
   loading.value = true;
   try {
     const result = await rssSourceApi.getList({
@@ -261,28 +46,24 @@ const fetchData = async () => {
     tableData.value = result.items || [];
     pagination.total = result.totalCount || 0;
   } catch (error) {
-    console.error("获取RSS源列表失败:", error);
-    ElMessage.error("获取RSS源列表失败");
+    toast.error(extractErrorMessage(error, "获取RSS源列表失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 搜索
-const handleSearch = () => {
+function handleSearch() {
   pagination.page = 1;
   fetchData();
-};
+}
 
-// 重置
-const handleReset = () => {
+function handleReset() {
   searchForm.filter = "";
   searchForm.isEnabled = undefined;
   handleSearch();
-};
+}
 
-// 新增
-const handleAdd = () => {
+function handleAdd() {
   isEdit.value = false;
   currentEditId = null;
   Object.assign(formData, {
@@ -295,10 +76,9 @@ const handleAdd = () => {
     remark: ""
   });
   dialogVisible.value = true;
-};
+}
 
-// 编辑
-const handleEdit = (row: RssSourceDto) => {
+function handleEdit(row: RssSourceDto) {
   isEdit.value = true;
   currentEditId = row.id;
   Object.assign(formData, {
@@ -311,101 +91,280 @@ const handleEdit = (row: RssSourceDto) => {
     remark: row.remark || ""
   });
   dialogVisible.value = true;
-};
+}
 
-// 提交
-const handleSubmit = async () => {
-  if (!formRef.value) return;
-
-  const valid = await formRef.value.validate();
-  if (!valid) return;
-
+async function handleSubmit() {
+  if (!formData.name.trim() || !formData.url.trim()) {
+    toast.warning("请填写名称和 URL");
+    return;
+  }
   submitLoading.value = true;
   try {
     if (isEdit.value && currentEditId) {
       await rssSourceApi.update(currentEditId, formData);
-      ElMessage.success("更新成功");
+      toast.success("更新成功");
     } else {
       await rssSourceApi.create(formData);
-      ElMessage.success("创建成功");
+      toast.success("创建成功");
     }
     dialogVisible.value = false;
     fetchData();
-  } catch (error: any) {
-    console.error("提交失败:", error);
-    ElMessage.error(error.message || "提交失败");
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "提交失败"));
   } finally {
     submitLoading.value = false;
   }
-};
+}
 
-// 删除
-const handleDelete = async (row: RssSourceDto) => {
+async function handleDelete(row: RssSourceDto) {
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: `确定要删除RSS源 “${row.name}” 吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(`确定要删除RSS源 "${row.name}" 吗？`, "提示", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
     await rssSourceApi.delete(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     fetchData();
-  } catch (error: any) {
-    if (error !== "cancel") {
-      console.error("删除失败:", error);
-      ElMessage.error(error.message || "删除失败");
-    }
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "删除失败"));
   }
-};
+}
 
-// 立即抓取
-const handleTriggerFetch = async (row: RssSourceDto) => {
+async function handleTriggerFetch(row: RssSourceDto) {
   if (!row.isEnabled) {
-    ElMessage.warning("该RSS源未启用");
+    toast.warning("该RSS源未启用");
     return;
   }
-
   try {
     await rssSourceApi.triggerFetch(row.id);
-    ElMessage.success("已触发抓取任务");
+    toast.success("已触发抓取任务");
     fetchData();
-  } catch (error: any) {
-    console.error("触发抓取失败:", error);
-    ElMessage.error(error.message || "触发抓取失败");
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "触发抓取失败"));
   }
-};
+}
 
-// 格式化日期
-const formatDate = (dateStr: string) => {
-  return new Date(dateStr).toLocaleString("zh-CN");
-};
-
-// 生命周期
 onMounted(() => {
   fetchData();
 });
 </script>
 
-<style scoped>
-.rss-source-container {
-  height: 100%;
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">RSS源管理</h1>
+      <button type="button" class="btn btn-primary btn-sm" @click="handleAdd">
+        新增RSS源
+      </button>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="flex flex-wrap gap-2.5">
+        <input
+          v-model="searchForm.filter"
+          type="text"
+          placeholder="搜索名称或URL"
+          class="input max-w-xs"
+          @keyup.enter="handleSearch"
+        />
+        <select
+          v-model="searchForm.isEnabled"
+          class="select w-32"
+          @change="handleSearch"
+        >
+          <option :value="undefined">全部状态</option>
+          <option :value="true">启用</option>
+          <option :value="false">禁用</option>
+        </select>
+        <button type="button" class="btn btn-primary" @click="handleSearch">
+          搜索
+        </button>
+        <button type="button" class="btn btn-secondary" @click="handleReset">
+          重置
+        </button>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #303133;
-}
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.search-form {
-  margin-bottom: 20px;
-}
-</style>
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>名称</th>
+                <th>URL</th>
+                <th>状态</th>
+                <th>抓取间隔</th>
+                <th>最大条目</th>
+                <th>最后抓取时间</th>
+                <th>抓取状态</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td class="font-medium">{{ row.name }}</td>
+                <td class="max-w-xs truncate">{{ row.url }}</td>
+                <td>
+                  <AppBadge :variant="row.isEnabled ? 'success' : 'neutral'">
+                    {{ row.isEnabled ? "启用" : "禁用" }}
+                  </AppBadge>
+                </td>
+                <td>{{ row.fetchIntervalMinutes }} 分钟</td>
+                <td>{{ row.maxItems }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.lastFetchTime) }}
+                </td>
+                <td>
+                  <AppBadge
+                    :variant="
+                      row.fetchStatus === 0
+                        ? 'success'
+                        : row.fetchStatus === 1
+                          ? 'warning'
+                          : 'danger'
+                    "
+                  >
+                    {{
+                      row.fetchStatus === 0
+                        ? "正常"
+                        : row.fetchStatus === 1
+                          ? "抓取中"
+                          : "失败"
+                    }}
+                  </AppBadge>
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="handleTriggerFetch(row)"
+                  >
+                    立即抓取
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link ml-1.5"
+                    @click="handleEdit(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-1.5"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <AppPagination
+          v-model:page="pagination.page"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="fetchData"
+        />
+      </template>
+    </div>
+
+    <AppModal
+      v-model="dialogVisible"
+      :title="isEdit ? '编辑RSS源' : '新增RSS源'"
+    >
+      <div class="space-y-4">
+        <div>
+          <label class="label">名称 *</label>
+          <input
+            v-model="formData.name"
+            type="text"
+            placeholder="请输入RSS源名称"
+            class="input"
+          />
+        </div>
+        <div>
+          <label class="label">URL *</label>
+          <input
+            v-model="formData.url"
+            type="url"
+            placeholder="请输入RSS Feed URL"
+            class="input"
+          />
+        </div>
+        <div class="flex items-center gap-2 text-sm">
+          <input
+            id="rss-enabled"
+            v-model="formData.isEnabled"
+            type="checkbox"
+            class="h-4 w-4 accent-emerald-600"
+          />
+          <label for="rss-enabled">启用此 RSS 源</label>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label">抓取间隔(分钟)</label>
+            <input
+              v-model.number="formData.fetchIntervalMinutes"
+              type="number"
+              min="1"
+              max="1440"
+              class="input"
+            />
+          </div>
+          <div>
+            <label class="label">最大条目数</label>
+            <input
+              v-model.number="formData.maxItems"
+              type="number"
+              min="1"
+              max="1000"
+              class="input"
+            />
+          </div>
+        </div>
+        <div>
+          <label class="label">搜索关键词（可选）</label>
+          <input
+            v-model="formData.query"
+            type="text"
+            placeholder="用于过滤RSS条目"
+            class="input"
+          />
+        </div>
+        <div>
+          <label class="label">备注</label>
+          <textarea
+            v-model="formData.remark"
+            rows="2"
+            placeholder="请输入备注信息"
+            class="textarea"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="dialogVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="submitLoading"
+          @click="handleSubmit"
+        >
+          确定
+        </button>
+      </template>
+    </AppModal>
+  </div>
+</template>

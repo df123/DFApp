@@ -1,375 +1,34 @@
-<template>
-  <div class="aria2-manage-container">
-    <!-- 连接状态卡片 -->
-    <el-card v-loading="statusLoading" class="status-card">
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">Aria2 服务状态</span>
-          <el-button
-            size="small"
-            :loading="statusLoading"
-            @click="refreshConnectionStatus"
-          >
-            <el-icon><Refresh /></el-icon>
-            刷新
-          </el-button>
-        </div>
-      </template>
-      <div class="status-content">
-        <div class="status-item">
-          <span class="status-label">连接状态:</span>
-          <el-tag :type="connectionStatus.isConnected ? 'success' : 'danger'">
-            {{ connectionStatus.isConnected ? "已连接" : "未连接" }}
-          </el-tag>
-        </div>
-        <div v-if="connectionStatus.version" class="status-item">
-          <span class="status-label">版本:</span>
-          <span class="status-value">{{ connectionStatus.version }}</span>
-        </div>
-        <div v-if="globalStat" class="status-item">
-          <span class="status-label">下载速度:</span>
-          <span class="status-value">{{
-            formatSpeed(globalStat.downloadSpeed)
-          }}</span>
-        </div>
-        <div v-if="globalStat" class="status-item">
-          <span class="status-label">上传速度:</span>
-          <span class="status-value">{{
-            formatSpeed(globalStat.uploadSpeed)
-          }}</span>
-        </div>
-        <div class="status-item">
-          <span class="status-label">活跃任务:</span>
-          <span class="status-value">{{
-            globalStat?.activeCount || activeTasks.length || "0"
-          }}</span>
-        </div>
-        <div class="status-item">
-          <span class="status-label">等待任务:</span>
-          <span class="status-value">{{
-            globalStat?.waitingCount || waitingTasks.length || "0"
-          }}</span>
-        </div>
-        <div class="status-item">
-          <span class="status-label">停止任务:</span>
-          <span class="status-value">{{
-            globalStat?.stoppedTotal || stoppedTasks.length || "0"
-          }}</span>
-        </div>
-      </div>
-    </el-card>
-
-    <!-- 添加下载任务对话框 -->
-    <el-dialog
-      v-model="addTaskDialogVisible"
-      title="添加下载任务"
-      width="700px"
-      :before-close="handleCloseAddDialog"
-    >
-      <el-tabs v-model="addTaskTab" class="add-task-tabs">
-        <!-- 链接下载 -->
-        <el-tab-pane label="链接下载" name="uri">
-          <el-form :model="addTaskForm" label-width="120px">
-            <el-form-item label="下载链接">
-              <el-input
-                v-model="addTaskForm.urlsText"
-                type="textarea"
-                :rows="6"
-                placeholder="每行一个链接，支持直链和磁力链接"
-              />
-            </el-form-item>
-            <el-form-item label="保存路径">
-              <el-input
-                v-model="addTaskForm.savePath"
-                placeholder="可选，留空使用默认路径"
-              />
-            </el-form-item>
-            <el-form-item label="过滤选项">
-              <el-checkbox v-model="addTaskForm.videoOnly"
-                >只下载视频</el-checkbox
-              >
-              <el-checkbox v-model="addTaskForm.enableKeywordFilter"
-                >启用关键词过滤</el-checkbox
-              >
-            </el-form-item>
-          </el-form>
-        </el-tab-pane>
-
-        <!-- 种子文件下载 -->
-        <el-tab-pane label="种子文件" name="torrent">
-          <el-form :model="torrentForm" label-width="120px">
-            <el-form-item label="种子文件">
-              <el-upload
-                ref="uploadRef"
-                v-model:file-list="torrentFileList"
-                :auto-upload="false"
-                :on-change="handleTorrentChange"
-                :on-remove="handleTorrentRemove"
-                multiple
-                accept=".torrent"
-                drag
-              >
-                <el-icon class="el-icon--upload"><upload-filled /></el-icon>
-                <div class="el-upload__text">
-                  拖拽文件到此处或<em>点击上传</em>
-                </div>
-                <template #tip>
-                  <div class="el-upload__tip">
-                    支持 .torrent 格式，可批量选择多个文件
-                  </div>
-                </template>
-              </el-upload>
-            </el-form-item>
-            <el-form-item label="保存路径">
-              <el-input
-                v-model="torrentForm.savePath"
-                placeholder="可选，留空使用默认路径"
-              />
-            </el-form-item>
-          </el-form>
-        </el-tab-pane>
-      </el-tabs>
-
-      <template #footer>
-        <el-button
-          type="primary"
-          :loading="addLoading"
-          @click="handleAddDownload"
-        >
-          <el-icon><Plus /></el-icon>
-          添加下载
-        </el-button>
-        <el-button @click="handleCloseAddDialog">取消</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 任务列表卡片 -->
-    <el-card class="tasks-card">
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">下载任务</span>
-          <div class="card-actions">
-            <el-button type="primary" @click="addTaskDialogVisible = true">
-              <el-icon><Plus /></el-icon>
-              添加下载任务
-            </el-button>
-            <el-button-group>
-              <el-button
-                :type="activeTab === 'active' ? 'primary' : ''"
-                @click="activeTab = 'active'"
-              >
-                活跃 ({{ activeTasks.length }})
-              </el-button>
-              <el-button
-                :type="activeTab === 'waiting' ? 'primary' : ''"
-                @click="activeTab = 'waiting'"
-              >
-                等待 ({{ waitingTasks.length }})
-              </el-button>
-              <el-button
-                :type="activeTab === 'stopped' ? 'primary' : ''"
-                @click="activeTab = 'stopped'"
-              >
-                已停止 ({{ stoppedTasks.length }})
-              </el-button>
-            </el-button-group>
-            <el-button
-              size="small"
-              :loading="tasksLoading"
-              @click="refreshTasks"
-            >
-              <el-icon><Refresh /></el-icon>
-              刷新
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <!-- 批量操作栏 -->
-      <div v-if="selectedGids.length > 0" class="batch-actions">
-        <span class="selected-count"
-          >已选择 {{ selectedGids.length }} 个任务</span
-        >
-        <el-button-group>
-          <el-button
-            v-if="activeTab !== 'stopped'"
-            size="small"
-            type="warning"
-            @click="handlePauseSelected"
-          >
-            <el-icon><VideoPause /></el-icon>
-            暂停
-          </el-button>
-          <el-button
-            v-if="activeTab !== 'stopped'"
-            size="small"
-            type="success"
-            @click="handleUnpauseSelected"
-          >
-            <el-icon><VideoPlay /></el-icon>
-            恢复
-          </el-button>
-          <el-button
-            v-if="activeTab !== 'stopped'"
-            size="small"
-            type="danger"
-            @click="handleStopSelected"
-          >
-            <el-icon><CircleClose /></el-icon>
-            停止
-          </el-button>
-          <el-button
-            v-if="activeTab === 'stopped'"
-            size="small"
-            type="danger"
-            @click="handleRemoveSelected"
-          >
-            <el-icon><Delete /></el-icon>
-            删除
-          </el-button>
-        </el-button-group>
-      </div>
-
-      <!-- 任务列表 -->
-      <el-table
-        v-loading="tasksLoading"
-        :data="displayTasks"
-        stripe
-        style="width: 100%; margin-top: 16px"
-        @selection-change="handleSelectionChange"
-      >
-        <el-table-column
-          v-if="activeTab !== 'stopped'"
-          type="selection"
-          width="55"
-        />
-        <el-table-column
-          prop="gid"
-          label="GID"
-          width="150"
-          show-overflow-tooltip
-        />
-        <el-table-column label="文件名" min-width="200" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ getFileName(row) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="大小" width="120">
-          <template #default="{ row }">
-            {{ formatBytes(row.totalLength) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="进度" width="150">
-          <template #default="{ row }">
-            <el-progress
-              :percentage="getProgress(row)"
-              :status="getProgressStatus(row.status)"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column label="下载速度" width="120">
-          <template #default="{ row }">
-            {{ formatSpeed(row.downloadSpeed) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="上传速度" width="120">
-          <template #default="{ row }">
-            {{ formatSpeed(row.uploadSpeed) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">
-              {{ getStatusText(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleViewDetail(row.gid)"
-            >
-              详情
-            </el-button>
-            <el-button
-              v-if="row.status === 'active'"
-              size="small"
-              type="warning"
-              link
-              @click="handlePauseTask(row.gid)"
-            >
-              暂停
-            </el-button>
-            <el-button
-              v-if="row.status === 'paused'"
-              size="small"
-              type="success"
-              link
-              @click="handleUnpauseTask(row.gid)"
-            >
-              恢复
-            </el-button>
-            <el-button
-              v-if="activeTab !== 'stopped'"
-              size="small"
-              type="danger"
-              link
-              @click="handleStopTask(row.gid)"
-            >
-              停止
-            </el-button>
-            <el-button
-              v-if="activeTab === 'stopped'"
-              size="small"
-              type="danger"
-              link
-              @click="handleRemoveTask(row.gid)"
-            >
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
-
-    <!-- 任务详情对话框 -->
-    <TaskDetailDialog v-model="detailDialogVisible" :gid="selectedGid" />
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
 import {
-  Refresh,
+  RefreshCw,
   Plus,
-  VideoPause,
-  VideoPlay,
-  CircleClose,
-  Delete,
-  UploadFilled
-} from "@element-plus/icons-vue";
+  Pause,
+  Play,
+  Square,
+  Trash2,
+  Upload
+} from "lucide-vue-next";
+import * as signalR from "@microsoft/signalr";
 import { useAria2Api } from "@/api/aria2";
 import type {
   Aria2GlobalStatDto,
   Aria2TaskDto,
   Aria2ConnectionStatusDto,
-  AddDownloadRequestDto,
   TorrentFileItemDto,
   BatchAddTorrentRequestDto,
   BatchAddUriRequestDto
 } from "@/types/business";
-import type { UploadFile, UploadUserFile } from "element-plus";
 import TaskDetailDialog from "./components/TaskDetailDialog.vue";
-import * as signalR from "@microsoft/signalr";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
 
-// API 服务
 const aria2Api = useAria2Api();
 
-// 响应式数据
 const statusLoading = ref(false);
 const tasksLoading = ref(false);
 const addLoading = ref(false);
@@ -377,19 +36,13 @@ const addTaskDialogVisible = ref(false);
 const addTaskTab = ref<"uri" | "torrent">("uri");
 const activeTab = ref<"active" | "waiting" | "stopped">("active");
 
-const connectionStatus = ref<Aria2ConnectionStatusDto>({
-  isConnected: false
-});
+const connectionStatus = ref<Aria2ConnectionStatusDto>({ isConnected: false });
 const globalStat = ref<Aria2GlobalStatDto | null>(null);
 const activeTasks = ref<Aria2TaskDto[]>([]);
 const waitingTasks = ref<Aria2TaskDto[]>([]);
 const stoppedTasks = ref<Aria2TaskDto[]>([]);
 const selectedGids = ref<string[]>([]);
 
-// 是否允许通过 SignalR 更新任务列表（有选中内容时不更新）
-const allowSignalRUpdate = ref(true);
-
-// 添加任务表单（链接下载）
 const addTaskForm = reactive({
   urlsText: "",
   savePath: "",
@@ -397,23 +50,14 @@ const addTaskForm = reactive({
   enableKeywordFilter: true
 });
 
-// 种子文件表单
-const torrentForm = reactive({
-  savePath: ""
-});
+const torrentForm = reactive({ savePath: "" });
+const torrentFiles = ref<File[]>([]);
 
-// 种子文件列表
-const torrentFileList = ref<UploadUserFile[]>([]);
-const uploadRef = ref();
-
-// 详情对话框
 const detailDialogVisible = ref(false);
 const selectedGid = ref("");
 
-// SignalR 连接
 let hubConnection: signalR.HubConnection | null = null;
 
-// 计算属性
 const displayTasks = computed(() => {
   switch (activeTab.value) {
     case "active":
@@ -427,8 +71,17 @@ const displayTasks = computed(() => {
   }
 });
 
-// 方法
-const refreshConnectionStatus = async () => {
+const allowSignalRUpdate = computed(() => selectedGids.value.length === 0);
+
+async function refreshGlobalStat() {
+  try {
+    globalStat.value = await aria2Api.getGlobalStat();
+  } catch {
+    // 忽略统计读取异常
+  }
+}
+
+async function refreshConnectionStatus() {
   statusLoading.value = true;
   try {
     connectionStatus.value = await aria2Api.getConnectionStatus();
@@ -436,22 +89,13 @@ const refreshConnectionStatus = async () => {
       await refreshGlobalStat();
     }
   } catch (error) {
-    console.error("获取连接状态失败:", error);
-    ElMessage.error("获取连接状态失败");
+    toast.error(extractErrorMessage(error, "获取连接状态失败"));
   } finally {
     statusLoading.value = false;
   }
-};
+}
 
-const refreshGlobalStat = async () => {
-  try {
-    globalStat.value = await aria2Api.getGlobalStat();
-  } catch (error) {
-    console.error("获取全局状态失败:", error);
-  }
-};
-
-const refreshTasks = async () => {
+async function refreshTasks() {
   tasksLoading.value = true;
   try {
     const [active, waiting, stopped] = await Promise.all([
@@ -459,74 +103,56 @@ const refreshTasks = async () => {
       aria2Api.getWaitingTasks(),
       aria2Api.getStoppedTasks(0, 100)
     ]);
-
-    activeTasks.value = active;
-    waitingTasks.value = waiting;
-    stoppedTasks.value = stopped;
+    activeTasks.value = active || [];
+    waitingTasks.value = waiting || [];
+    stoppedTasks.value = stopped || [];
   } catch (error) {
-    console.error("获取任务列表失败:", error);
-    ElMessage.error("获取任务列表失败");
+    toast.error(extractErrorMessage(error, "获取任务列表失败"));
   } finally {
     tasksLoading.value = false;
   }
-};
+}
 
-// 文件转 Base64
-const fileToBase64 = (file: File): Promise<string> => {
+function onTorrentFilesChange(e: Event) {
+  const input = e.target as HTMLInputElement;
+  if (!input.files) return;
+  const list = Array.from(input.files).filter(f => f.name.endsWith(".torrent"));
+  if (list.length !== input.files.length) {
+    toast.warning("仅支持 .torrent 格式文件，其余文件已忽略");
+  }
+  torrentFiles.value = list;
+}
+
+function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);
     reader.onload = () => {
       const result = reader.result as string;
-      // 移除 data URL 前缀 (例如: data:application/x-bittorrent;base64,)
-      const base64 = result.split(",")[1];
-      resolve(base64);
+      resolve(result.split(",")[1]);
     };
-    reader.onerror = error => reject(error);
+    reader.onerror = err => reject(err);
   });
-};
+}
 
-// 种子文件选择变化
-const handleTorrentChange = (file: UploadFile, fileList: UploadUserFile[]) => {
-  // 直接使用传入的 fileList 参数
-  torrentFileList.value = fileList;
+function resetAddForm() {
+  addTaskForm.urlsText = "";
+  addTaskForm.savePath = "";
+  addTaskForm.videoOnly = true;
+  addTaskForm.enableKeywordFilter = true;
+  torrentForm.savePath = "";
+  torrentFiles.value = [];
+  addTaskTab.value = "uri";
+}
 
-  if (!file.raw) {
-    return;
-  }
-
-  // 验证文件类型
-  if (!file.name.endsWith(".torrent")) {
-    ElMessage.warning("只能上传 .torrent 格式的文件");
-    return false;
-  }
-
-  return true;
-};
-
-// 种子文件移除
-const handleTorrentRemove = (file: UploadFile) => {
-  const index = torrentFileList.value.findIndex(f => f.uid === file.uid);
-  if (index > -1) {
-    torrentFileList.value.splice(index, 1);
-  }
-};
-
-const handleAddDownload = async () => {
-  // 链接下载模式
+async function handleAddDownload() {
   if (addTaskTab.value === "uri") {
-    if (!addTaskForm.urlsText.trim()) {
-      ElMessage.warning("请输入下载链接");
-      return;
-    }
-
     const urls = addTaskForm.urlsText
       .split("\n")
-      .map(url => url.trim())
-      .filter(url => url.length > 0);
-
+      .map(u => u.trim())
+      .filter(Boolean);
     if (urls.length === 0) {
-      ElMessage.warning("请输入有效的下载链接");
+      toast.warning("请输入有效的下载链接");
       return;
     }
 
@@ -538,272 +164,211 @@ const handleAddDownload = async () => {
         videoOnly: addTaskForm.videoOnly,
         enableKeywordFilter: addTaskForm.enableKeywordFilter
       };
-
       const gids = await aria2Api.batchAddUri(request);
-      ElMessage.success(`已成功添加 ${gids.length} 个下载任务`);
+      toast.success(`已成功添加 ${gids.length} 个下载任务`);
       addTaskDialogVisible.value = false;
       resetAddForm();
       await refreshTasks();
     } catch (error) {
-      console.error("添加下载任务失败:", error);
-      ElMessage.error("添加下载任务失败");
+      toast.error(extractErrorMessage(error, "添加下载任务失败"));
     } finally {
       addLoading.value = false;
     }
-  }
-  // 种子文件下载模式
-  else if (addTaskTab.value === "torrent") {
-    if (torrentFileList.value.length === 0) {
-      ElMessage.warning("请选择种子文件");
+  } else {
+    if (torrentFiles.value.length === 0) {
+      toast.warning("请选择种子文件");
       return;
     }
 
     addLoading.value = true;
     try {
-      // 读取所有种子文件并转换为 Base64
       const torrentItems: TorrentFileItemDto[] = [];
-      for (const file of torrentFileList.value) {
-        if (file.raw) {
-          const base64 = await fileToBase64(file.raw);
-          torrentItems.push({
-            torrentData: base64,
-            fileName: file.name
-          });
-        }
+      for (const file of torrentFiles.value) {
+        torrentItems.push({
+          torrentData: await fileToBase64(file),
+          fileName: file.name
+        });
       }
-
       const request: BatchAddTorrentRequestDto = {
         torrents: torrentItems,
         savePath: torrentForm.savePath || undefined
       };
-
       const gids = await aria2Api.batchAddTorrent(request);
-      ElMessage.success(`已成功添加 ${gids.length} 个种子文件下载任务`);
+      toast.success(`已成功添加 ${gids.length} 个种子文件下载任务`);
       addTaskDialogVisible.value = false;
       resetAddForm();
       await refreshTasks();
     } catch (error) {
-      console.error("添加种子文件下载任务失败:", error);
-      ElMessage.error("添加种子文件下载任务失败");
+      toast.error(extractErrorMessage(error, "添加种子文件下载任务失败"));
     } finally {
       addLoading.value = false;
     }
   }
-};
+}
 
-const resetAddForm = () => {
-  addTaskForm.urlsText = "";
-  addTaskForm.savePath = "";
-  addTaskForm.videoOnly = true;
-  addTaskForm.enableKeywordFilter = true;
-  torrentForm.savePath = "";
-  torrentFileList.value = [];
-  addTaskTab.value = "uri";
-};
+function toggleSelect(gid: string) {
+  const idx = selectedGids.value.indexOf(gid);
+  if (idx === -1) {
+    selectedGids.value.push(gid);
+  } else {
+    selectedGids.value.splice(idx, 1);
+  }
+}
 
-const handleCloseAddDialog = () => {
-  addTaskDialogVisible.value = false;
-  resetAddForm();
-};
+function toggleSelectAll(e: Event) {
+  const checked = (e.target as HTMLInputElement).checked;
+  selectedGids.value = checked ? displayTasks.value.map(t => t.gid) : [];
+}
 
-const handleSelectionChange = (selection: Aria2TaskDto[]) => {
-  selectedGids.value = selection.map(task => task.gid);
-  // 当有选中内容时，暂停 SignalR 自动更新，避免清空选择
-  allowSignalRUpdate.value = selectedGids.value.length === 0;
-};
-
-const handlePauseSelected = async () => {
+async function handlePauseSelected() {
   if (selectedGids.value.length === 0) return;
-
   try {
     await aria2Api.pauseTasks({ gids: selectedGids.value });
-    ElMessage.success(`已暂停 ${selectedGids.value.length} 个任务`);
+    toast.success(`已暂停 ${selectedGids.value.length} 个任务`);
     selectedGids.value = [];
-    // 清空选择后重新启用 SignalR 更新
-    allowSignalRUpdate.value = true;
     await refreshTasks();
   } catch (error) {
-    console.error("暂停任务失败:", error);
-    ElMessage.error("暂停任务失败");
+    toast.error(extractErrorMessage(error, "暂停任务失败"));
   }
-};
+}
 
-const handleUnpauseSelected = async () => {
+async function handleUnpauseSelected() {
   if (selectedGids.value.length === 0) return;
-
   try {
     await aria2Api.unpauseTasks({ gids: selectedGids.value });
-    ElMessage.success(`已恢复 ${selectedGids.value.length} 个任务`);
+    toast.success(`已恢复 ${selectedGids.value.length} 个任务`);
     selectedGids.value = [];
-    // 清空选择后重新启用 SignalR 更新
-    allowSignalRUpdate.value = true;
     await refreshTasks();
   } catch (error) {
-    console.error("恢复任务失败:", error);
-    ElMessage.error("恢复任务失败");
+    toast.error(extractErrorMessage(error, "恢复任务失败"));
   }
-};
+}
 
-const handleStopSelected = async () => {
+async function handleStopSelected() {
   if (selectedGids.value.length === 0) return;
+  const ok = await confirmDialog({
+    title: "停止确认",
+    message: `确定要停止选中的 ${selectedGids.value.length} 个任务吗？`,
+    danger: true
+  });
+  if (!ok) return;
 
   try {
-    await ElMessageBox.confirm(
-      `确定要停止选中的 ${selectedGids.value.length} 个任务吗？`,
-      "停止确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
     await aria2Api.stopTasks({ gids: selectedGids.value });
-    ElMessage.success(`已停止 ${selectedGids.value.length} 个任务`);
+    toast.success(`已停止 ${selectedGids.value.length} 个任务`);
     selectedGids.value = [];
-    // 清空选择后重新启用 SignalR 更新
-    allowSignalRUpdate.value = true;
     await refreshTasks();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("停止任务失败:", error);
-      ElMessage.error("停止任务失败");
-    }
+    toast.error(extractErrorMessage(error, "停止任务失败"));
   }
-};
+}
 
-const handleRemoveSelected = async () => {
+async function handleRemoveSelected() {
   if (selectedGids.value.length === 0) return;
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: `确定要删除选中的 ${selectedGids.value.length} 个任务吗？`,
+    danger: true
+  });
+  if (!ok) return;
 
   try {
-    await ElMessageBox.confirm(
-      `确定要删除选中的 ${selectedGids.value.length} 个任务吗？`,
-      "删除确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
     await aria2Api.removeTasks({ gids: selectedGids.value });
-    ElMessage.success(`已删除 ${selectedGids.value.length} 个任务`);
+    toast.success(`已删除 ${selectedGids.value.length} 个任务`);
     selectedGids.value = [];
-    // 清空选择后重新启用 SignalR 更新
-    allowSignalRUpdate.value = true;
     await refreshTasks();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除任务失败:", error);
-      ElMessage.error("删除任务失败");
-    }
+    toast.error(extractErrorMessage(error, "删除任务失败"));
   }
-};
+}
 
-const handlePauseTask = async (gid: string) => {
+async function handlePauseTask(gid: string) {
   try {
     await aria2Api.pauseTasks({ gids: [gid] });
-    ElMessage.success("任务已暂停");
+    toast.success("任务已暂停");
     await refreshTasks();
   } catch (error) {
-    console.error("暂停任务失败:", error);
-    ElMessage.error("暂停任务失败");
+    toast.error(extractErrorMessage(error, "暂停任务失败"));
   }
-};
+}
 
-const handleUnpauseTask = async (gid: string) => {
+async function handleUnpauseTask(gid: string) {
   try {
     await aria2Api.unpauseTasks({ gids: [gid] });
-    ElMessage.success("任务已恢复");
+    toast.success("任务已恢复");
     await refreshTasks();
   } catch (error) {
-    console.error("恢复任务失败:", error);
-    ElMessage.error("恢复任务失败");
+    toast.error(extractErrorMessage(error, "恢复任务失败"));
   }
-};
+}
 
-const handleStopTask = async (gid: string) => {
+async function handleStopTask(gid: string) {
+  const ok = await confirmDialog({
+    title: "停止确认",
+    message: "确定要停止此任务吗？",
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm("确定要停止此任务吗？", "停止确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
     await aria2Api.stopTasks({ gids: [gid] });
-    ElMessage.success("任务已停止");
+    toast.success("任务已停止");
     await refreshTasks();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("停止任务失败:", error);
-      ElMessage.error("停止任务失败");
-    }
+    toast.error(extractErrorMessage(error, "停止任务失败"));
   }
-};
+}
 
-const handleRemoveTask = async (gid: string) => {
+async function handleRemoveTask(gid: string) {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: "确定要删除此任务吗？",
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm("确定要删除此任务吗？", "删除确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
     await aria2Api.removeTasks({ gids: [gid] });
-    ElMessage.success("任务已删除");
+    toast.success("任务已删除");
     await refreshTasks();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除任务失败:", error);
-      ElMessage.error("删除任务失败");
-    }
+    toast.error(extractErrorMessage(error, "删除任务失败"));
   }
-};
+}
 
-const handleViewDetail = (gid: string) => {
+function handleViewDetail(gid: string) {
   selectedGid.value = gid;
   detailDialogVisible.value = true;
-};
+}
 
-// 工具函数
-const formatBytes = (bytes: number): string => {
-  if (bytes === 0) return "0 B";
+function formatBytes(bytes: number): string {
+  if (!bytes) return "0 B";
   const k = 1024;
   const sizes = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
-};
+  return `${Math.round((bytes / Math.pow(k, i)) * 100) / 100} ${sizes[i]}`;
+}
 
-const formatSpeed = (speed: string | number): string => {
-  let speedNum: number;
-  if (typeof speed === "string") {
-    speedNum = parseInt(speed) || 0;
-  } else {
-    speedNum = speed || 0;
-  }
-  return formatBytes(speedNum) + "/s";
-};
+function formatSpeed(speed: string | number): string {
+  const speedNum =
+    typeof speed === "string" ? Number.parseInt(speed, 10) || 0 : speed || 0;
+  return `${formatBytes(speedNum)}/s`;
+}
 
-const getFileName = (task: Aria2TaskDto): string => {
+function getFileName(task: Aria2TaskDto): string {
   if (task.files && task.files.length > 0) {
     return task.files[0].path.split("/").pop() || task.files[0].path;
   }
   return task.gid;
-};
+}
 
-const getProgress = (task: Aria2TaskDto): number => {
-  if (task.totalLength === 0) return 0;
+function getProgress(task: Aria2TaskDto): number {
+  if (!task.totalLength) return 0;
   return Math.round((task.completedLength / task.totalLength) * 100);
-};
+}
 
-const getProgressStatus = (status: string) => {
-  if (status === "complete") return "success";
-  if (status === "error") return "exception";
-  return undefined;
-};
-
-const getStatusText = (status: string): string => {
-  const statusMap: Record<string, string> = {
+function getStatusText(status: string): string {
+  const map: Record<string, string> = {
     active: "下载中",
     waiting: "等待中",
     paused: "已暂停",
@@ -811,27 +376,25 @@ const getStatusText = (status: string): string => {
     complete: "已完成",
     removed: "已移除"
   };
-  return statusMap[status] || status;
-};
+  return map[status] || status;
+}
 
-const getStatusType = (status: string) => {
-  const typeMap: Record<string, any> = {
+function getStatusVariant(status: string) {
+  const map: Record<string, any> = {
     active: "primary",
-    waiting: "info",
+    waiting: "neutral",
     paused: "warning",
     error: "danger",
     complete: "success",
-    removed: "info"
+    removed: "neutral"
   };
-  return typeMap[status] || "info";
-};
+  return map[status] || "neutral";
+}
 
-// SignalR 连接
-const startSignalRConnection = async () => {
+async function startSignalRConnection() {
   try {
     hubConnection = new signalR.HubConnectionBuilder()
       .withUrl("/hubs/aria2", {
-        // Hub 已要求认证，negotiate 时携带与 HTTP 层同源的 JWT
         accessTokenFactory: () => sessionStorage.getItem("access_token") ?? ""
       })
       .withAutomaticReconnect()
@@ -842,57 +405,37 @@ const startSignalRConnection = async () => {
     });
 
     hubConnection.on("ReceiveActiveTasks", (tasks: Aria2TaskDto[]) => {
-      // 只有在允许更新时才更新任务列表（避免清空用户选择）
-      if (allowSignalRUpdate.value) {
-        activeTasks.value = tasks;
-      }
+      if (allowSignalRUpdate.value) activeTasks.value = tasks;
     });
 
     hubConnection.on("ReceiveWaitingTasks", (tasks: Aria2TaskDto[]) => {
-      // 只有在允许更新时才更新任务列表（避免清空用户选择）
-      if (allowSignalRUpdate.value) {
-        waitingTasks.value = tasks;
-      }
+      if (allowSignalRUpdate.value) waitingTasks.value = tasks;
     });
 
     hubConnection.on("ReceiveStoppedTasks", (tasks: Aria2TaskDto[]) => {
-      // 只有在允许更新时才更新任务列表（避免清空用户选择）
-      if (allowSignalRUpdate.value) {
-        stoppedTasks.value = tasks;
-      }
+      if (allowSignalRUpdate.value) stoppedTasks.value = tasks;
     });
 
     await hubConnection.start();
-    console.log("SignalR 连接已建立");
-
-    // 连接成功后加入监控组
     await hubConnection.invoke("JoinMonitorGroup");
-    console.log("已加入 Aria2 监控组");
   } catch (error) {
     console.error("SignalR 连接失败:", error);
   }
-};
+}
 
-const stopSignalRConnection = async () => {
-  if (hubConnection) {
-    try {
-      // 离开监控组
-      await hubConnection.invoke("LeaveMonitorGroup");
-      console.log("已离开 Aria2 监控组");
-
-      await hubConnection.stop();
-      console.log("SignalR 连接已关闭");
-    } catch (error) {
-      console.error("关闭 SignalR 连接失败:", error);
-    }
+async function stopSignalRConnection() {
+  if (!hubConnection) return;
+  try {
+    await hubConnection.invoke("LeaveMonitorGroup");
+    await hubConnection.stop();
+  } catch {
+    // 忽略关闭异常
   }
-};
+}
 
-// 生命周期
 onMounted(async () => {
   await refreshConnectionStatus();
   await refreshTasks();
-  // 单独加载全局统计信息
   await refreshGlobalStat();
   await startSignalRConnection();
 });
@@ -902,65 +445,398 @@ onUnmounted(async () => {
 });
 </script>
 
-<style scoped>
-.aria2-manage-container {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 20px;
-}
+<template>
+  <div class="space-y-4">
+    <div class="card">
+      <div class="card-header">
+        <h1 class="card-title">Aria2 服务状态</h1>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          :disabled="statusLoading"
+          @click="refreshConnectionStatus"
+        >
+          <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': statusLoading }" />
+          刷新
+        </button>
+      </div>
+      <div
+        class="card-body grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6"
+      >
+        <div>
+          <span class="text-slate-400">连接状态：</span>
+          <AppBadge
+            :variant="connectionStatus.isConnected ? 'success' : 'danger'"
+          >
+            {{ connectionStatus.isConnected ? "已连接" : "未连接" }}
+          </AppBadge>
+        </div>
+        <div v-if="connectionStatus.version">
+          <span class="text-slate-400">版本：</span>
+          <span class="font-medium">{{ connectionStatus.version }}</span>
+        </div>
+        <div v-if="globalStat">
+          <span class="text-slate-400">下载：</span>
+          <span class="font-medium text-emerald-700">
+            {{ formatSpeed(globalStat.downloadSpeed) }}
+          </span>
+        </div>
+        <div v-if="globalStat">
+          <span class="text-slate-400">上传：</span>
+          <span class="font-medium text-sky-700">
+            {{ formatSpeed(globalStat.uploadSpeed) }}
+          </span>
+        </div>
+        <div>
+          <span class="text-slate-400">活跃 / 等待 / 停止：</span>
+          <span class="font-medium">
+            {{ globalStat?.activeCount || activeTasks.length }} /
+            {{ globalStat?.waitingCount || waitingTasks.length }} /
+            {{ globalStat?.stoppedTotal || stoppedTasks.length }}
+          </span>
+        </div>
+      </div>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">下载任务</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="addTaskDialogVisible = true"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            添加下载任务
+          </button>
+          <div class="inline-flex rounded-lg border border-slate-200 p-0.5">
+            <button
+              type="button"
+              :class="[
+                'rounded-md px-2.5 py-1 text-xs font-medium',
+                activeTab === 'active'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-600'
+              ]"
+              @click="activeTab = 'active'; selectedGids = []"
+            >
+              活跃 ({{ activeTasks.length }})
+            </button>
+            <button
+              type="button"
+              :class="[
+                'rounded-md px-2.5 py-1 text-xs font-medium',
+                activeTab === 'waiting'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-600'
+              ]"
+              @click="activeTab = 'waiting'; selectedGids = []"
+            >
+              等待 ({{ waitingTasks.length }})
+            </button>
+            <button
+              type="button"
+              :class="[
+                'rounded-md px-2.5 py-1 text-xs font-medium',
+                activeTab === 'stopped'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-600'
+              ]"
+              @click="activeTab = 'stopped'; selectedGids = []"
+            >
+              已停止 ({{ stoppedTasks.length }})
+            </button>
+          </div>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            :disabled="tasksLoading"
+            @click="refreshTasks"
+          >
+            <RefreshCw class="h-3.5 w-3.5" />
+            刷新
+          </button>
+        </div>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
+      <div class="card-body space-y-3">
+        <div
+          v-if="selectedGids.length > 0"
+          class="flex flex-wrap items-center gap-2 rounded-xl bg-slate-100 p-3 text-sm"
+        >
+          <span class="font-medium text-slate-700">
+            已选择 {{ selectedGids.length }} 个任务
+          </span>
+          <template v-if="activeTab !== 'stopped'">
+            <button
+              type="button"
+              class="btn btn-warning btn-sm"
+              @click="handlePauseSelected"
+            >
+              <Pause class="h-3.5 w-3.5" />
+              暂停
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              @click="handleUnpauseSelected"
+            >
+              <Play class="h-3.5 w-3.5" />
+              恢复
+            </button>
+            <button
+              type="button"
+              class="btn btn-danger btn-sm"
+              @click="handleStopSelected"
+            >
+              <Square class="h-3.5 w-3.5" />
+              停止
+            </button>
+          </template>
+          <button
+            v-else
+            type="button"
+            class="btn btn-danger btn-sm"
+            @click="handleRemoveSelected"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+            删除
+          </button>
+        </div>
 
-.card-actions {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
+        <AppLoading v-if="tasksLoading" />
+        <AppEmpty v-else-if="displayTasks.length === 0" />
 
-.status-card .status-content {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-}
+        <div v-else class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="w-10">
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 accent-emerald-600"
+                    :checked="
+                      displayTasks.length > 0 &&
+                      selectedGids.length === displayTasks.length
+                    "
+                    @change="toggleSelectAll"
+                  />
+                </th>
+                <th>GID</th>
+                <th>文件名</th>
+                <th>大小</th>
+                <th>进度</th>
+                <th>下载速度</th>
+                <th>上传速度</th>
+                <th>状态</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in displayTasks" :key="row.gid">
+                <td>
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 accent-emerald-600"
+                    :checked="selectedGids.includes(row.gid)"
+                    @change="toggleSelect(row.gid)"
+                  />
+                </td>
+                <td class="max-w-[120px] truncate text-xs">{{ row.gid }}</td>
+                <td class="max-w-xs truncate font-medium">
+                  {{ getFileName(row) }}
+                </td>
+                <td class="whitespace-nowrap">
+                  {{ formatBytes(row.totalLength) }}
+                </td>
+                <td class="w-32">
+                  <div class="flex items-center gap-2">
+                    <div class="h-2 flex-1 rounded-full bg-slate-200">
+                      <div
+                        class="h-2 rounded-full bg-emerald-600"
+                        :style="{ width: `${getProgress(row)}%` }"
+                      />
+                    </div>
+                    <span class="text-xs">{{ getProgress(row) }}%</span>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap">
+                  {{ formatSpeed(row.downloadSpeed) }}
+                </td>
+                <td class="whitespace-nowrap">
+                  {{ formatSpeed(row.uploadSpeed) }}
+                </td>
+                <td>
+                  <AppBadge :variant="getStatusVariant(row.status)">
+                    {{ getStatusText(row.status) }}
+                  </AppBadge>
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="handleViewDetail(row.gid)"
+                  >
+                    详情
+                  </button>
+                  <button
+                    v-if="row.status === 'active'"
+                    type="button"
+                    class="btn-link ml-1.5"
+                    @click="handlePauseTask(row.gid)"
+                  >
+                    暂停
+                  </button>
+                  <button
+                    v-if="row.status === 'paused'"
+                    type="button"
+                    class="btn-link ml-1.5"
+                    @click="handleUnpauseTask(row.gid)"
+                  >
+                    恢复
+                  </button>
+                  <button
+                    v-if="activeTab !== 'stopped'"
+                    type="button"
+                    class="btn-link-danger ml-1.5"
+                    @click="handleStopTask(row.gid)"
+                  >
+                    停止
+                  </button>
+                  <button
+                    v-if="activeTab === 'stopped'"
+                    type="button"
+                    class="btn-link-danger ml-1.5"
+                    @click="handleRemoveTask(row.gid)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
-.status-item {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
+    <AppModal v-model="addTaskDialogVisible" title="添加下载任务" width="lg">
+      <div class="space-y-4">
+        <div class="flex gap-2 border-b border-slate-200 pb-2">
+          <button
+            type="button"
+            :class="[
+              'btn btn-sm',
+              addTaskTab === 'uri' ? 'btn-primary' : 'btn-secondary'
+            ]"
+            @click="addTaskTab = 'uri'"
+          >
+            链接下载
+          </button>
+          <button
+            type="button"
+            :class="[
+              'btn btn-sm',
+              addTaskTab === 'torrent' ? 'btn-primary' : 'btn-secondary'
+            ]"
+            @click="addTaskTab = 'torrent'"
+          >
+            种子文件
+          </button>
+        </div>
 
-.status-label {
-  font-weight: 500;
-  color: #606266;
-}
+        <div v-if="addTaskTab === 'uri'" class="space-y-4">
+          <div>
+            <label class="label">下载链接（每行一个，支持直链和磁力链接）</label>
+            <textarea
+              v-model="addTaskForm.urlsText"
+              rows="5"
+              placeholder="每行一个链接，支持直链和磁力链接"
+              class="textarea"
+            />
+          </div>
+          <div>
+            <label class="label">保存路径（可选）</label>
+            <input
+              v-model="addTaskForm.savePath"
+              type="text"
+              placeholder="可选，留空使用默认路径"
+              class="input"
+            />
+          </div>
+          <div class="flex flex-wrap gap-4 text-sm text-slate-700">
+            <label class="inline-flex items-center gap-2">
+              <input
+                v-model="addTaskForm.videoOnly"
+                type="checkbox"
+                class="h-4 w-4 accent-emerald-600"
+              />
+              只下载视频
+            </label>
+            <label class="inline-flex items-center gap-2">
+              <input
+                v-model="addTaskForm.enableKeywordFilter"
+                type="checkbox"
+                class="h-4 w-4 accent-emerald-600"
+              />
+              启用关键词过滤
+            </label>
+          </div>
+        </div>
 
-.status-value {
-  color: #303133;
-}
+        <div v-else class="space-y-4">
+          <div>
+            <label class="label">种子文件（支持多选 .torrent）</label>
+            <label
+              class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center hover:border-emerald-400"
+            >
+              <Upload class="mb-2 h-6 w-6 text-slate-400" />
+              <span class="text-sm text-slate-600">点击选择 .torrent 文件</span>
+              <input
+                type="file"
+                multiple
+                accept=".torrent"
+                class="hidden"
+                @change="onTorrentFilesChange"
+              />
+            </label>
+            <ul
+              v-if="torrentFiles.length > 0"
+              class="mt-2 space-y-1 text-xs text-slate-600"
+            >
+              <li v-for="f in torrentFiles" :key="f.name">• {{ f.name }}</li>
+            </ul>
+          </div>
+          <div>
+            <label class="label">保存路径（可选）</label>
+            <input
+              v-model="torrentForm.savePath"
+              type="text"
+              placeholder="可选，留空使用默认路径"
+              class="input"
+            />
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="addTaskDialogVisible = false; resetAddForm()"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="addLoading"
+          @click="handleAddDownload"
+        >
+          {{ addLoading ? "添加中..." : "添加下载" }}
+        </button>
+      </template>
+    </AppModal>
 
-.batch-actions {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 12px;
-  margin-bottom: 16px;
-  background-color: #f5f7fa;
-  border-radius: 4px;
-}
-
-.selected-count {
-  font-size: 14px;
-  font-weight: 500;
-  color: #606266;
-}
-</style>
+    <TaskDetailDialog v-model="detailDialogVisible" :gid="selectedGid" />
+  </div>
+</template>

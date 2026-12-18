@@ -1,225 +1,7 @@
-<template>
-  <div class="ssq-simulation-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">双色球模拟</span>
-          <div class="card-actions">
-            <el-button
-              type="danger"
-              :icon="Delete"
-              @click="handleDeleteByTermNumber"
-            >
-              按期号删除
-            </el-button>
-            <el-button
-              type="info"
-              :icon="TrendCharts"
-              @click="handleStatistics"
-            >
-              统计分析
-            </el-button>
-            <el-button
-              type="primary"
-              :icon="Plus"
-              @click="handleGenerateRandomNumbers"
-            >
-              生成随机号码
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <!-- 数据表格 -->
-      <div class="table-container">
-        <el-table
-          v-loading="loading"
-          :data="tableData"
-          stripe
-          style="width: 100%"
-          @sort-change="handleSortChange"
-        >
-          <el-table-column
-            prop="termNumber"
-            label="期号"
-            sortable="custom"
-            width="120"
-          />
-          <el-table-column prop="redNumbers" label="红球号码" min-width="200">
-            <template #default="scope">
-              <div class="red-numbers">
-                <el-tag
-                  v-for="(num, index) in scope.row.redNumbers.split(',')"
-                  :key="index"
-                  type="danger"
-                  class="number-tag"
-                >
-                  {{ num }}
-                </el-tag>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="blueNumber" label="蓝球号码" width="100">
-            <template #default="scope">
-              <el-tag type="primary" class="number-tag">
-                {{ scope.row.blueNumber }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="gameType" label="游戏类型" width="100">
-            <template #default="scope">
-              {{ scope.row.gameType === 0 ? "双色球" : "快乐8" }}
-            </template>
-          </el-table-column>
-          <el-table-column
-            prop="groupId"
-            label="组号"
-            sortable="custom"
-            width="100"
-          />
-        </el-table>
-
-        <!-- 分页 -->
-        <div class="pagination-container">
-          <el-pagination
-            v-model:current-page="pagination.currentPage"
-            v-model:page-size="pagination.pageSize"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next, jumper"
-            :total="pagination.total"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange"
-          />
-        </div>
-      </div>
-    </el-card>
-
-    <!-- 生成随机号码模态框 -->
-    <el-dialog
-      v-model="generateModalVisible"
-      title="生成随机号码"
-      width="500px"
-      :close-on-click-modal="false"
-    >
-      <el-form
-        ref="generateFormRef"
-        :model="generateForm"
-        :rules="generateFormRules"
-        label-width="100px"
-      >
-        <el-form-item label="生成组数" prop="count">
-          <el-input-number
-            v-model="generateForm.count"
-            :min="1"
-            :max="1000"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="游戏类型" prop="gameType">
-          <el-select v-model="generateForm.gameType" style="width: 100%">
-            <el-option label="双色球" :value="0" />
-            <el-option label="快乐8" :value="1" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="期号" prop="termNumber">
-          <el-input
-            v-model.number="generateForm.termNumber"
-            placeholder="请输入期号，格式：2023001"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="generateModalVisible = false">取消</el-button>
-          <el-button
-            type="primary"
-            :loading="generateLoading"
-            @click="handleGenerateSubmit"
-          >
-            确定
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <!-- 按期号删除模态框 -->
-    <el-dialog
-      v-model="deleteModalVisible"
-      title="按期号删除"
-      width="400px"
-      :close-on-click-modal="false"
-    >
-      <el-form
-        ref="deleteFormRef"
-        :model="deleteForm"
-        :rules="deleteFormRules"
-        label-width="100px"
-      >
-        <el-form-item label="期号" prop="termNumber">
-          <el-input
-            v-model.number="deleteForm.termNumber"
-            placeholder="请输入要删除的期号"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="deleteModalVisible = false">取消</el-button>
-          <el-button
-            type="danger"
-            :loading="deleteLoading"
-            @click="handleDeleteSubmit"
-          >
-            删除
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <!-- 统计图表模态框 -->
-    <el-dialog
-      v-model="statisticsModalVisible"
-      title="统计分析"
-      width="80%"
-      :close-on-click-modal="false"
-    >
-      <div class="statistics-container">
-        <div v-if="statisticsLoading" class="statistics-loading">
-          <el-skeleton :rows="6" animated />
-        </div>
-        <div
-          v-else-if="!statisticsData.terms || statisticsData.terms.length === 0"
-          class="statistics-empty"
-        >
-          <el-empty description="暂无统计数据" />
-        </div>
-        <div v-else class="statistics-chart">
-          <canvas
-            ref="statisticsChart"
-            style="width: 100%; height: 100%"
-            :width="800"
-            :height="400"
-          />
-        </div>
-      </div>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="statisticsModalVisible = false">关闭</el-button>
-        </div>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, reactive, onMounted, nextTick, watch } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
-import { Delete, Plus, TrendCharts } from "@element-plus/icons-vue";
+import { ref, reactive, onMounted, nextTick, watch, onUnmounted } from "vue";
+import { Trash2, Plus, TrendingUp } from "lucide-vue-next";
+import Chart from "chart.js/auto";
 import { lotterySimulationApi } from "@/api/lottery";
 import type {
   LotterySimulationDto,
@@ -228,62 +10,32 @@ import type {
   StatisticsDto,
   PagedRequestDto
 } from "@/types/business";
-import Chart from "chart.js/auto";
-import dayjs from "dayjs";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
 
-// 表格数据
 const loading = ref(false);
 const tableData = ref<LotterySimulationDto[]>([]);
-const pagination = reactive({
-  currentPage: 1,
-  pageSize: 10,
-  total: 0
-});
-const sortField = ref<string>("");
-const sortOrder = ref<string>("");
+const pagination = reactive({ currentPage: 1, pageSize: 10, total: 0 });
+const sortField = ref("");
+const sortOrder = ref("");
 
-// 生成随机号码模态框
 const generateModalVisible = ref(false);
 const generateLoading = ref(false);
-const generateFormRef = ref<FormInstance>();
 const generateForm = reactive<GenerateRandomNumbersDto>({
   count: 1,
   gameType: 0,
   termNumber: 0
 });
-const generateFormRules: FormRules = {
-  count: [
-    { required: true, message: "请输入生成组数", trigger: "blur" },
-    {
-      type: "number",
-      min: 1,
-      max: 1000,
-      message: "生成组数必须在1-1000之间",
-      trigger: "blur"
-    }
-  ],
-  gameType: [{ required: true, message: "请选择游戏类型", trigger: "change" }],
-  termNumber: [
-    { required: true, message: "请输入期号", trigger: "blur" },
-    { type: "number", min: 2023001, message: "期号格式不正确", trigger: "blur" }
-  ]
-};
 
-// 按期号删除模态框
 const deleteModalVisible = ref(false);
 const deleteLoading = ref(false);
-const deleteFormRef = ref<FormInstance>();
-const deleteForm = reactive<DeleteByTermNumberDto>({
-  termNumber: 0
-});
-const deleteFormRules: FormRules = {
-  termNumber: [
-    { required: true, message: "请输入期号", trigger: "blur" },
-    { type: "number", min: 2023001, message: "期号格式不正确", trigger: "blur" }
-  ]
-};
+const deleteForm = reactive<DeleteByTermNumberDto>({ termNumber: 0 });
 
-// 统计图表模态框
 const statisticsModalVisible = ref(false);
 const statisticsLoading = ref(false);
 const statisticsData = ref<StatisticsDto>({
@@ -291,11 +43,10 @@ const statisticsData = ref<StatisticsDto>({
   purchaseAmounts: [],
   winningAmounts: []
 });
-const statisticsChart = ref<HTMLCanvasElement>();
+const statisticsChart = ref<HTMLCanvasElement | null>(null);
 let chartInstance: Chart | null = null;
 
-// 加载数据
-const loadData = async () => {
+async function loadData() {
   loading.value = true;
   try {
     const params: PagedRequestDto = {
@@ -303,176 +54,101 @@ const loadData = async () => {
       pageSize: pagination.pageSize,
       sorting: sortField.value ? `${sortField.value} ${sortOrder.value}` : ""
     };
-
     const result = await lotterySimulationApi.getSSQSimulations(params);
     tableData.value = result.items || [];
     pagination.total = result.totalCount || 0;
   } catch (error) {
-    console.error("加载数据失败:", error);
-    ElMessage.error("加载数据失败");
+    toast.error(extractErrorMessage(error, "加载数据失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 格式化日期时间
-const formatDateTime = (dateTime?: string) => {
-  if (!dateTime) return "-";
-  return dayjs(dateTime).format("YYYY-MM-DD HH:mm:ss");
-};
-
-// 处理排序变化
-const handleSortChange = ({ prop, order }: { prop: string; order: string }) => {
-  sortField.value = prop;
-  sortOrder.value = order === "ascending" ? "asc" : "desc";
+function toggleSort(field: string) {
+  if (sortField.value === field) {
+    sortOrder.value = sortOrder.value === "asc" ? "desc" : "asc";
+  } else {
+    sortField.value = field;
+    sortOrder.value = "desc";
+  }
   loadData();
-};
+}
 
-// 处理分页大小变化
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  loadData();
-};
-
-// 处理当前页变化
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  loadData();
-};
-
-// 处理生成随机号码
-const handleGenerateRandomNumbers = () => {
-  // 重置表单
+function handleGenerateRandomNumbers() {
   generateForm.count = 1;
   generateForm.gameType = 0;
   generateForm.termNumber = 0;
   generateModalVisible.value = true;
-  nextTick(() => {
-    generateFormRef.value?.resetFields();
-  });
-};
+}
 
-// 处理生成提交
-const handleGenerateSubmit = async () => {
-  if (!generateFormRef.value) return;
-
-  const valid = await generateFormRef.value.validate().catch(() => false);
-  if (!valid) return;
-
+async function handleGenerateSubmit() {
+  if (!generateForm.count || generateForm.count < 1 || generateForm.count > 1000) {
+    toast.warning("生成组数必须在 1-1000 之间");
+    return;
+  }
+  if (!generateForm.termNumber || generateForm.termNumber < 2023001) {
+    toast.warning("请输入正确的期号（如 2023001）");
+    return;
+  }
   generateLoading.value = true;
   try {
     await lotterySimulationApi.generateSSQSimulation(generateForm);
-    ElMessage.success("生成成功");
+    toast.success("生成成功");
     generateModalVisible.value = false;
     loadData();
   } catch (error) {
-    console.error("生成失败:", error);
-    ElMessage.error("生成失败");
+    toast.error(extractErrorMessage(error, "生成失败"));
   } finally {
     generateLoading.value = false;
   }
-};
+}
 
-// 处理按期号删除
-const handleDeleteByTermNumber = () => {
-  // 重置表单
+function handleDeleteByTermNumber() {
   deleteForm.termNumber = 0;
   deleteModalVisible.value = true;
-  nextTick(() => {
-    deleteFormRef.value?.resetFields();
-  });
-};
+}
 
-// 处理删除提交
-const handleDeleteSubmit = async () => {
-  if (!deleteFormRef.value) return;
-
-  const valid = await deleteFormRef.value.validate().catch(() => false);
-  if (!valid) return;
-
-  try {
-    await ElMessageBox.confirm(
-      `确定要删除期号为 ${deleteForm.termNumber} 的数据吗？`,
-      "确认删除",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-  } catch {
+async function handleDeleteSubmit() {
+  if (!deleteForm.termNumber || deleteForm.termNumber < 2023001) {
+    toast.warning("请输入正确的期号");
     return;
   }
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: `确定要删除期号为 ${deleteForm.termNumber} 的数据吗？`,
+    danger: true
+  });
+  if (!ok) return;
 
   deleteLoading.value = true;
   try {
     await lotterySimulationApi.deleteSSQByTermNumber(deleteForm);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     deleteModalVisible.value = false;
     loadData();
   } catch (error) {
-    console.error("删除失败:", error);
-    ElMessage.error("删除失败");
+    toast.error(extractErrorMessage(error, "删除失败"));
   } finally {
     deleteLoading.value = false;
   }
-};
+}
 
-// 处理统计分析
-const handleStatistics = async () => {
-  statisticsModalVisible.value = true;
-};
-
-// 加载统计数据
-const loadStatisticsData = async () => {
-  statisticsLoading.value = true;
-  try {
-    const data = await lotterySimulationApi.getSSQStatistics();
-    statisticsData.value = data;
-
-    // 等待DOM更新后初始化图表
-    await nextTick();
-    setTimeout(() => {
-      initChart();
-    }, 100);
-  } catch (error) {
-    console.error("加载统计数据失败:", error);
-    ElMessage.error("加载统计数据失败");
-  } finally {
-    statisticsLoading.value = false;
-  }
-};
-
-// 初始化图表
-const initChart = () => {
-  if (!statisticsChart.value) {
-    console.error("Canvas元素未找到");
+function initChart() {
+  if (
+    !statisticsChart.value ||
+    !statisticsData.value.terms ||
+    statisticsData.value.terms.length === 0
+  ) {
     return;
   }
-
-  const ctx = statisticsChart.value.getContext("2d");
-  if (!ctx) {
-    console.error("无法获取Canvas上下文");
-    return;
-  }
-
-  // 销毁现有图表
   if (chartInstance) {
     chartInstance.destroy();
     chartInstance = null;
   }
-
-  // 检查数据是否有效
-  if (!statisticsData.value.terms || statisticsData.value.terms.length === 0) {
-    console.error("统计数据为空");
-    return;
-  }
-
-  chartInstance = new Chart(ctx, {
+  chartInstance = new Chart(statisticsChart.value, {
     type: "bar",
     data: {
-      labels: statisticsData.value.terms.map(term => `${term}`),
+      labels: statisticsData.value.terms.map(t => `${t}`),
       datasets: [
         {
           label: "购买金额",
@@ -494,112 +170,221 @@ const initChart = () => {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        title: {
-          display: true,
-          text: "双色球统计分析"
-        },
-        legend: {
-          position: "top"
-        }
+        title: { display: true, text: "双色球统计分析" },
+        legend: { position: "top" }
       },
       scales: {
-        y: {
-          beginAtZero: true,
-          title: {
-            display: true,
-            text: "金额"
-          }
-        },
-        x: {
-          title: {
-            display: true,
-            text: "期号"
-          }
-        }
+        y: { beginAtZero: true, title: { display: true, text: "金额" } },
+        x: { title: { display: true, text: "期号" } }
       }
     }
   });
-};
+}
 
-// 监听模态框打开状态
-watch(statisticsModalVisible, async newVal => {
-  if (newVal) {
-    // 模态框打开时，等待DOM更新后加载数据
+async function loadStatisticsData() {
+  statisticsLoading.value = true;
+  try {
+    statisticsData.value = await lotterySimulationApi.getSSQStatistics();
     await nextTick();
-    setTimeout(async () => {
-      await loadStatisticsData();
-    }, 300);
+    initChart();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "加载统计数据失败"));
+  } finally {
+    statisticsLoading.value = false;
+  }
+}
+
+watch(statisticsModalVisible, async val => {
+  if (val) {
+    await nextTick();
+    await loadStatisticsData();
   }
 });
 
-// 组件挂载时加载数据
 onMounted(() => {
   loadData();
 });
+
+onUnmounted(() => {
+  chartInstance?.destroy();
+  chartInstance = null;
+});
 </script>
 
-<style scoped>
-.ssq-simulation-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">双色球模拟</h1>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="btn btn-danger btn-sm"
+          @click="handleDeleteByTermNumber"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+          按期号删除
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          @click="statisticsModalVisible = true"
+        >
+          <TrendingUp class="h-3.5 w-3.5" />
+          统计分析
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          @click="handleGenerateRandomNumbers"
+        >
+          <Plus class="h-3.5 w-3.5" />
+          生成随机号码
+        </button>
+      </div>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body">
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="cursor-pointer" @click="toggleSort('termNumber')">
+                  期号
+                </th>
+                <th>红球号码</th>
+                <th>蓝球号码</th>
+                <th>游戏类型</th>
+                <th class="cursor-pointer" @click="toggleSort('groupId')">
+                  组号
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(row, idx) in tableData"
+                :key="`${row.termNumber}-${row.groupId}-${idx}`"
+              >
+                <td class="font-medium">{{ row.termNumber }}</td>
+                <td>
+                  <div class="flex flex-wrap gap-1">
+                    <AppBadge
+                      v-for="(num, i) in (row.redNumbers || '').split(',')"
+                      :key="i"
+                      variant="danger"
+                    >
+                      {{ num }}
+                    </AppBadge>
+                  </div>
+                </td>
+                <td>
+                  <AppBadge variant="info">{{ row.blueNumber }}</AppBadge>
+                </td>
+                <td>{{ row.gameType === 0 ? "双色球" : "快乐8" }}</td>
+                <td>{{ row.groupId }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-.card-actions {
-  display: flex;
-  gap: 8px;
-}
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="loadData"
+        />
+      </template>
+    </div>
 
-.table-container {
-  margin-top: 20px;
-}
+    <AppModal v-model="generateModalVisible" title="生成随机号码" width="sm">
+      <div class="space-y-4">
+        <div>
+          <label class="label">生成组数 (1-1000)</label>
+          <input
+            v-model.number="generateForm.count"
+            type="number"
+            min="1"
+            max="1000"
+            class="input"
+          />
+        </div>
+        <div>
+          <label class="label">游戏类型</label>
+          <select v-model.number="generateForm.gameType" class="select">
+            <option :value="0">双色球</option>
+            <option :value="1">快乐8</option>
+          </select>
+        </div>
+        <div>
+          <label class="label">期号（如 2023001）</label>
+          <input
+            v-model.number="generateForm.termNumber"
+            type="number"
+            placeholder="请输入期号，格式：2023001"
+            class="input"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="generateModalVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="generateLoading"
+          @click="handleGenerateSubmit"
+        >
+          确定
+        </button>
+      </template>
+    </AppModal>
 
-.red-numbers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
+    <AppModal v-model="deleteModalVisible" title="按期号删除" width="sm">
+      <div>
+        <label class="label">期号</label>
+        <input
+          v-model.number="deleteForm.termNumber"
+          type="number"
+          placeholder="请输入要删除的期号"
+          class="input"
+        />
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="deleteModalVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          :disabled="deleteLoading"
+          @click="handleDeleteSubmit"
+        >
+          删除
+        </button>
+      </template>
+    </AppModal>
 
-.number-tag {
-  margin: 0;
-}
-
-.pagination-container {
-  display: flex;
-  justify-content: center;
-  margin-top: 20px;
-}
-
-.dialog-footer {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.statistics-container {
-  min-height: 400px;
-}
-
-.statistics-loading,
-.statistics-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 400px;
-}
-
-.statistics-chart {
-  position: relative;
-  width: 100%;
-  height: 400px;
-}
-</style>
+    <AppModal v-model="statisticsModalVisible" title="统计分析" width="xl">
+      <AppLoading v-if="statisticsLoading" />
+      <AppEmpty
+        v-else-if="!statisticsData.terms || statisticsData.terms.length === 0"
+        text="暂无统计数据"
+      />
+      <div v-else class="relative h-80 w-full sm:h-96">
+        <canvas ref="statisticsChart" />
+      </div>
+    </AppModal>
+  </div>
+</template>

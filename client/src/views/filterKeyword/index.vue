@@ -1,337 +1,33 @@
-<template>
-  <div class="keyword-filter-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">关键词过滤规则管理</span>
-          <el-button type="primary" @click="handleCreate">新增规则</el-button>
-        </div>
-      </template>
-
-      <!-- 搜索和筛选 -->
-      <div class="search-container">
-        <el-row :gutter="20">
-          <el-col :span="6">
-            <el-input
-              v-model="searchKeyword"
-              placeholder="搜索关键词"
-              clearable
-              @clear="handleSearch"
-              @keyup.enter="handleSearch"
-            >
-              <template #append>
-                <el-button @click="handleSearch">
-                  <el-icon><Search /></el-icon>
-                </el-button>
-              </template>
-            </el-input>
-          </el-col>
-          <el-col :span="6">
-            <el-select
-              v-model="searchFilterType"
-              placeholder="过滤类型"
-              clearable
-              @change="handleSearch"
-            >
-              <el-option label="黑名单" :value="0" />
-              <el-option label="白名单" :value="1" />
-            </el-select>
-          </el-col>
-          <el-col :span="6">
-            <el-select
-              v-model="searchMatchMode"
-              placeholder="匹配模式"
-              clearable
-              @change="handleSearch"
-            >
-              <el-option label="包含" :value="0" />
-              <el-option label="开头" :value="1" />
-              <el-option label="结尾" :value="2" />
-              <el-option label="完全匹配" :value="3" />
-              <el-option label="正则表达式" :value="4" />
-            </el-select>
-          </el-col>
-          <el-col :span="6">
-            <el-select
-              v-model="searchEnabled"
-              placeholder="启用状态"
-              clearable
-              @change="handleSearch"
-            >
-              <el-option label="已启用" :value="true" />
-              <el-option label="已禁用" :value="false" />
-            </el-select>
-          </el-col>
-        </el-row>
-      </div>
-
-      <!-- 数据表格 -->
-      <div class="table-container">
-        <el-table
-          v-loading="loading"
-          :data="tableData"
-          stripe
-          style="width: 100%"
-        >
-          <el-table-column prop="keyword" label="关键词" min-width="150" />
-          <el-table-column prop="matchMode" label="匹配模式" width="120">
-            <template #default="scope">
-              <el-tag :type="getMatchModeTagType(scope.row.matchMode)">
-                {{ getMatchModeText(scope.row.matchMode) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="filterType" label="过滤类型" width="100">
-            <template #default="scope">
-              <el-tag :type="scope.row.filterType === 0 ? 'danger' : 'success'">
-                {{ scope.row.filterType === 0 ? "黑名单" : "白名单" }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="isEnabled" label="启用状态" width="100">
-            <template #default="scope">
-              <el-switch
-                v-model="scope.row.isEnabled"
-                @change="handleToggleStatus(scope.row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column prop="priority" label="优先级" width="100">
-            <template #default="scope">
-              <el-tag :type="getPriorityTagType(scope.row.priority)">
-                {{ scope.row.priority }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column
-            prop="isCaseSensitive"
-            label="大小写敏感"
-            width="120"
-          >
-            <template #default="scope">
-              <el-tag :type="scope.row.isCaseSensitive ? 'warning' : 'info'">
-                {{ scope.row.isCaseSensitive ? "是" : "否" }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column
-            prop="remark"
-            label="备注"
-            min-width="150"
-            show-overflow-tooltip
-          />
-          <el-table-column prop="creationTime" label="创建时间" width="180" />
-          <el-table-column label="操作" width="200" fixed="right">
-            <template #default="scope">
-              <el-button size="small" @click="handleEdit(scope.row)">
-                编辑
-              </el-button>
-              <el-button
-                size="small"
-                type="danger"
-                @click="handleDelete(scope.row)"
-              >
-                删除
-              </el-button>
-              <el-button
-                size="small"
-                type="primary"
-                link
-                @click="handleTest(scope.row)"
-              >
-                测试
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <!-- 分页 -->
-        <div class="pagination-container">
-          <el-pagination
-            v-model:current-page="currentPage"
-            v-model:page-size="pageSize"
-            :total="total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next, jumper"
-            @size-change="handleSizeChange"
-            @current-change="handleCurrentChange"
-          />
-        </div>
-      </div>
-    </el-card>
-
-    <!-- 编辑对话框 -->
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="600px"
-      :close-on-click-modal="false"
-    >
-      <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="formRules"
-        label-width="120px"
-      >
-        <el-form-item label="关键词" prop="keyword">
-          <el-input
-            v-model="formData.keyword"
-            placeholder="请输入关键词"
-            :rows="formData.matchMode === 4 ? 3 : 1"
-            :type="formData.matchMode === 4 ? 'textarea' : 'text'"
-          />
-          <div v-if="formData.matchMode === 4" class="form-tips">
-            正则表达式模式，请确保表达式语法正确
-          </div>
-        </el-form-item>
-        <el-form-item label="匹配模式" prop="matchMode">
-          <el-select v-model="formData.matchMode" placeholder="请选择匹配模式">
-            <el-option label="包含" :value="0" />
-            <el-option label="以...开头" :value="1" />
-            <el-option label="以...结尾" :value="2" />
-            <el-option label="完全匹配" :value="3" />
-            <el-option label="正则表达式" :value="4" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="过滤类型" prop="filterType">
-          <el-select v-model="formData.filterType" placeholder="请选择过滤类型">
-            <el-option label="黑名单（匹配到的文件将被过滤）" :value="0" />
-            <el-option label="白名单（只有匹配到的文件才会保留）" :value="1" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="优先级" prop="priority">
-          <el-input-number
-            v-model="formData.priority"
-            :min="0"
-            :max="999"
-            controls-position="right"
-          />
-          <div class="form-tips">数字越小优先级越高，建议值：0-999</div>
-        </el-form-item>
-        <el-form-item label="是否启用" prop="isEnabled">
-          <el-switch v-model="formData.isEnabled" />
-        </el-form-item>
-        <el-form-item label="大小写敏感" prop="isCaseSensitive">
-          <el-switch v-model="formData.isCaseSensitive" />
-        </el-form-item>
-        <el-form-item label="备注" prop="remark">
-          <el-input
-            v-model="formData.remark"
-            type="textarea"
-            :rows="3"
-            placeholder="请输入备注信息（可选）"
-            maxlength="500"
-            show-word-limit
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" :loading="submitting" @click="handleSubmit">
-            确定
-          </el-button>
-        </span>
-      </template>
-    </el-dialog>
-
-    <!-- 测试对话框 -->
-    <el-dialog
-      v-model="testDialogVisible"
-      title="过滤规则测试"
-      width="700px"
-      :close-on-click-modal="false"
-    >
-      <div class="test-container">
-        <el-input
-          v-model="testFileName"
-          placeholder="请输入要测试的文件名"
-          style="margin-bottom: 20px"
-          @keyup.enter="handleTestFile"
-        >
-          <template #append>
-            <el-button @click="handleTestFile">测试</el-button>
-          </template>
-        </el-input>
-
-        <div v-if="testResult" class="test-result">
-          <el-alert
-            :title="testResult.shouldFilter ? '文件将被过滤' : '文件将被保留'"
-            :type="testResult.shouldFilter ? 'error' : 'success'"
-            :closable="false"
-            style="margin-bottom: 20px"
-          />
-
-          <div v-if="testResult.matchingRules.length > 0">
-            <h4>匹配到的规则：</h4>
-            <el-table :data="testResult.matchingRules" stripe>
-              <el-table-column prop="keyword" label="关键词" width="150" />
-              <el-table-column prop="matchMode" label="匹配模式" width="120">
-                <template #default="scope">
-                  {{ getMatchModeText(scope.row.matchMode) }}
-                </template>
-              </el-table-column>
-              <el-table-column prop="filterType" label="过滤类型" width="100">
-                <template #default="scope">
-                  <el-tag
-                    :type="scope.row.filterType === 0 ? 'danger' : 'success'"
-                  >
-                    {{ scope.row.filterType === 0 ? "黑名单" : "白名单" }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="priority" label="优先级" width="80" />
-              <el-table-column prop="matchedText" label="匹配文本" />
-            </el-table>
-          </div>
-
-          <div v-else>
-            <el-alert title="未匹配到任何规则" type="info" :closable="false" />
-          </div>
-
-          <div class="test-reason" style="margin-top: 20px">
-            <strong>判断理由：</strong> {{ testResult.reason }}
-          </div>
-        </div>
-      </div>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
-import { Search } from "@element-plus/icons-vue";
 import { keywordFilterApi } from "@/api/keywordFilter";
 import type {
   KeywordFilterRuleDto,
   CreateUpdateKeywordFilterRuleDto,
   KeywordFilterTestResultDto
 } from "@/types/business";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
 
-// 搜索条件
 const searchKeyword = ref("");
 const searchFilterType = ref<number | null>(null);
 const searchMatchMode = ref<number | null>(null);
 const searchEnabled = ref<boolean | null>(null);
 
-// 表格数据
 const loading = ref(false);
 const tableData = ref<KeywordFilterRuleDto[]>([]);
 const currentPage = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 
-// 对话框
 const dialogVisible = ref(false);
 const dialogTitle = ref("");
 const editingId = ref<number | null>(null);
-const formRef = ref<FormInstance>();
 const submitting = ref(false);
 const formData = reactive<CreateUpdateKeywordFilterRuleDto>({
   keyword: "",
@@ -343,95 +39,48 @@ const formData = reactive<CreateUpdateKeywordFilterRuleDto>({
   remark: ""
 });
 
-// 测试对话框
 const testDialogVisible = ref(false);
 const testFileName = ref("");
 const testResult = ref<KeywordFilterTestResultDto | null>(null);
 
-// 表单验证规则
-const formRules: FormRules = {
-  keyword: [
-    { required: true, message: "请输入关键词", trigger: "blur" },
-    { max: 200, message: "关键词长度不能超过200个字符", trigger: "blur" }
-  ],
-  matchMode: [{ required: true, message: "请选择匹配模式", trigger: "change" }],
-  filterType: [
-    { required: true, message: "请选择过滤类型", trigger: "change" }
-  ],
-  priority: [
-    { required: true, message: "请输入优先级", trigger: "blur" },
-    {
-      type: "number",
-      min: 0,
-      max: 999,
-      message: "优先级必须在0-999之间",
-      trigger: "blur"
-    }
-  ]
-};
+function getMatchModeText(mode: number): string {
+  return ["包含", "开头", "结尾", "完全匹配", "正则表达式"][mode] || "未知";
+}
 
-// 获取匹配模式文本
-const getMatchModeText = (mode: number): string => {
-  const modes = ["包含", "开头", "结尾", "完全匹配", "正则表达式"];
-  return modes[mode] || "未知";
-};
+function getMatchModeVariant(mode: number) {
+  return (["primary", "success", "warning", "info", "danger"] as const)[mode] || "primary";
+}
 
-type TagType = "primary" | "success" | "warning" | "danger" | "info";
+function getPriorityVariant(priority: number) {
+  if (priority <= 10) return "danger" as const;
+  if (priority <= 50) return "warning" as const;
+  if (priority <= 100) return "primary" as const;
+  return "neutral" as const;
+}
 
-// 获取匹配模式标签类型
-const getMatchModeTagType = (mode: number): TagType => {
-  const types: TagType[] = ["primary", "success", "warning", "info", "danger"];
-  return types[mode] || "primary";
-};
-
-// 获取优先级标签类型
-const getPriorityTagType = (priority: number): TagType => {
-  if (priority <= 10) return "danger";
-  if (priority <= 50) return "warning";
-  if (priority <= 100) return "primary";
-  return "info";
-};
-
-// 加载数据
-const loadData = async () => {
+async function loadData() {
   loading.value = true;
   try {
-    const request = {
+    const response = await keywordFilterApi.getList({
       filter: searchKeyword.value,
       pageIndex: currentPage.value,
       pageSize: pageSize.value
-    };
-    const response = await keywordFilterApi.getList(request);
-    tableData.value = response.items;
-    total.value = response.totalCount;
+    });
+    tableData.value = response.items || [];
+    total.value = response.totalCount || 0;
   } catch (error) {
-    console.error("加载数据失败:", error);
-    ElMessage.error("加载数据失败");
+    toast.error(extractErrorMessage(error, "加载数据失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 搜索
-const handleSearch = () => {
+function handleSearch() {
   currentPage.value = 1;
   loadData();
-};
+}
 
-// 分页大小改变
-const handleSizeChange = (size: number) => {
-  pageSize.value = size;
-  loadData();
-};
-
-// 当前页改变
-const handleCurrentChange = (page: number) => {
-  currentPage.value = page;
-  loadData();
-};
-
-// 新增
-const handleCreate = () => {
+function handleCreate() {
   dialogTitle.value = "新增过滤规则";
   editingId.value = null;
   Object.assign(formData, {
@@ -444,10 +93,9 @@ const handleCreate = () => {
     remark: ""
   });
   dialogVisible.value = true;
-};
+}
 
-// 编辑
-const handleEdit = (row: KeywordFilterRuleDto) => {
+function handleEdit(row: KeywordFilterRuleDto) {
   dialogTitle.value = "编辑过滤规则";
   editingId.value = row.id;
   Object.assign(formData, {
@@ -460,141 +108,383 @@ const handleEdit = (row: KeywordFilterRuleDto) => {
     remark: row.remark || ""
   });
   dialogVisible.value = true;
-};
+}
 
-// 提交表单
-const handleSubmit = async () => {
-  if (!formRef.value) return;
-
-  const valid = await formRef.value.validate();
-  if (!valid) return;
-
+async function handleSubmit() {
+  if (!formData.keyword.trim() || formData.keyword.length > 200) {
+    toast.warning("请输入 1-200 字符的关键词");
+    return;
+  }
   submitting.value = true;
   try {
     if (editingId.value === null) {
-      // 新增
       await keywordFilterApi.create(formData);
-      ElMessage.success("新增成功");
+      toast.success("新增成功");
     } else {
-      // 编辑
       await keywordFilterApi.update(editingId.value, formData);
-      ElMessage.success("编辑成功");
+      toast.success("编辑成功");
     }
     dialogVisible.value = false;
     loadData();
   } catch (error) {
-    console.error("保存失败:", error);
-    ElMessage.error("保存失败");
+    toast.error(extractErrorMessage(error, "保存失败"));
   } finally {
     submitting.value = false;
   }
-};
+}
 
-// 删除
-const handleDelete = async (row: KeywordFilterRuleDto) => {
+async function handleDelete(row: KeywordFilterRuleDto) {
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: "确定要删除这条规则吗？",
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm("确定要删除这条规则吗？", "提示", {
-      type: "warning"
-    });
     await keywordFilterApi.delete(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     loadData();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除失败:", error);
-      ElMessage.error("删除失败");
-    }
+    toast.error(extractErrorMessage(error, "删除失败"));
   }
-};
+}
 
-// 切换启用状态
-const handleToggleStatus = async (row: KeywordFilterRuleDto) => {
+async function handleToggleStatus(row: KeywordFilterRuleDto) {
+  const next = !row.isEnabled;
+  row.isEnabled = next;
   try {
-    await keywordFilterApi.toggleRule(row.id, row.isEnabled);
-    ElMessage.success(row.isEnabled ? "已启用" : "已禁用");
+    await keywordFilterApi.toggleRule(row.id, next);
+    toast.success(next ? "已启用" : "已禁用");
   } catch (error) {
-    console.error("切换状态失败:", error);
-    ElMessage.error("切换状态失败");
-    // 回滚状态
-    row.isEnabled = !row.isEnabled;
+    row.isEnabled = !next;
+    toast.error(extractErrorMessage(error, "切换状态失败"));
   }
-};
+}
 
-// 测试规则
-const handleTest = (row: KeywordFilterRuleDto) => {
-  testFileName.value = "";
+function handleTest(row: KeywordFilterRuleDto) {
   testResult.value = null;
+  testFileName.value = `${row.keyword}_test.txt`;
   testDialogVisible.value = true;
-  // 可以预设测试文件名
-  testFileName.value = row.keyword + "_test.txt";
-};
+}
 
-// 测试文件
-const handleTestFile = async () => {
+async function handleTestFile() {
   if (!testFileName.value.trim()) {
-    ElMessage.warning("请输入要测试的文件名");
+    toast.warning("请输入要测试的文件名");
     return;
   }
-
   try {
     testResult.value = await keywordFilterApi.testFilter(testFileName.value);
   } catch (error) {
-    console.error("测试失败:", error);
-    ElMessage.error("测试失败");
+    toast.error(extractErrorMessage(error, "测试失败"));
   }
-};
+}
 
-// 生命周期
 onMounted(() => {
   loadData();
 });
 </script>
 
-<style scoped>
-.keyword-filter-container {
-  height: 100%;
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">关键词过滤规则管理</h1>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        @click="handleCreate"
+      >
+        新增规则
+      </button>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <input
+          v-model="searchKeyword"
+          type="text"
+          placeholder="搜索关键词"
+          class="input"
+          @keyup.enter="handleSearch"
+        />
+        <select
+          v-model="searchFilterType"
+          class="select"
+          @change="handleSearch"
+        >
+          <option :value="null">全部过滤类型</option>
+          <option :value="0">黑名单</option>
+          <option :value="1">白名单</option>
+        </select>
+        <select v-model="searchMatchMode" class="select" @change="handleSearch">
+          <option :value="null">全部匹配模式</option>
+          <option :value="0">包含</option>
+          <option :value="1">开头</option>
+          <option :value="2">结尾</option>
+          <option :value="3">完全匹配</option>
+          <option :value="4">正则表达式</option>
+        </select>
+        <select v-model="searchEnabled" class="select" @change="handleSearch">
+          <option :value="null">全部启用状态</option>
+          <option :value="true">已启用</option>
+          <option :value="false">已禁用</option>
+        </select>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #303133;
-}
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.search-container {
-  margin-bottom: 20px;
-}
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>关键词</th>
+                <th>匹配模式</th>
+                <th>过滤类型</th>
+                <th>启用</th>
+                <th>优先级</th>
+                <th>大小写敏感</th>
+                <th>备注</th>
+                <th>创建时间</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td class="font-medium">{{ row.keyword }}</td>
+                <td>
+                  <AppBadge :variant="getMatchModeVariant(row.matchMode)">
+                    {{ getMatchModeText(row.matchMode) }}
+                  </AppBadge>
+                </td>
+                <td>
+                  <AppBadge :variant="row.filterType === 0 ? 'danger' : 'success'">
+                    {{ row.filterType === 0 ? "黑名单" : "白名单" }}
+                  </AppBadge>
+                </td>
+                <td>
+                  <input
+                    type="checkbox"
+                    :checked="row.isEnabled"
+                    class="h-4 w-4 accent-emerald-600"
+                    @change="handleToggleStatus(row)"
+                  />
+                </td>
+                <td>
+                  <AppBadge :variant="getPriorityVariant(row.priority)">
+                    {{ row.priority }}
+                  </AppBadge>
+                </td>
+                <td>
+                  <AppBadge :variant="row.isCaseSensitive ? 'warning' : 'neutral'">
+                    {{ row.isCaseSensitive ? "是" : "否" }}
+                  </AppBadge>
+                </td>
+                <td class="max-w-xs truncate">{{ row.remark || "-" }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ row.creationTime }}
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="handleEdit(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-1.5"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link ml-1.5"
+                    @click="handleTest(row)"
+                  >
+                    测试
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-.table-container {
-  margin-top: 20px;
-}
+        <AppPagination
+          v-model:page="currentPage"
+          v-model:page-size="pageSize"
+          :total="total"
+          @change="loadData"
+        />
+      </template>
+    </div>
 
-.pagination-container {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
-}
+    <AppModal v-model="dialogVisible" :title="dialogTitle">
+      <div class="space-y-4">
+        <div>
+          <label class="label">关键词 *</label>
+          <textarea
+            v-if="formData.matchMode === 4"
+            v-model="formData.keyword"
+            rows="3"
+            placeholder="请输入正则表达式"
+            class="textarea"
+          />
+          <input
+            v-else
+            v-model="formData.keyword"
+            type="text"
+            placeholder="请输入关键词"
+            class="input"
+          />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label">匹配模式</label>
+            <select v-model.number="formData.matchMode" class="select">
+              <option :value="0">包含</option>
+              <option :value="1">以...开头</option>
+              <option :value="2">以...结尾</option>
+              <option :value="3">完全匹配</option>
+              <option :value="4">正则表达式</option>
+            </select>
+          </div>
+          <div>
+            <label class="label">过滤类型</label>
+            <select v-model.number="formData.filterType" class="select">
+              <option :value="0">黑名单（匹配将过滤）</option>
+              <option :value="1">白名单（匹配才保留）</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="label">优先级 (0-999，越小越高)</label>
+          <input
+            v-model.number="formData.priority"
+            type="number"
+            min="0"
+            max="999"
+            class="input"
+          />
+        </div>
+        <div class="flex gap-6 text-sm text-slate-700">
+          <label class="inline-flex items-center gap-2">
+            <input
+              v-model="formData.isEnabled"
+              type="checkbox"
+              class="h-4 w-4 accent-emerald-600"
+            />
+            启用
+          </label>
+          <label class="inline-flex items-center gap-2">
+            <input
+              v-model="formData.isCaseSensitive"
+              type="checkbox"
+              class="h-4 w-4 accent-emerald-600"
+            />
+            大小写敏感
+          </label>
+        </div>
+        <div>
+          <label class="label">备注</label>
+          <textarea
+            v-model="formData.remark"
+            rows="2"
+            maxlength="500"
+            placeholder="请输入备注信息（可选）"
+            class="textarea"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="dialogVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="submitting"
+          @click="handleSubmit"
+        >
+          确定
+        </button>
+      </template>
+    </AppModal>
 
-.form-tips {
-  margin-top: 4px;
-  font-size: 12px;
-  color: #909399;
-}
+    <AppModal v-model="testDialogVisible" title="过滤规则测试" width="lg">
+      <div class="space-y-4">
+        <div class="flex gap-2">
+          <input
+            v-model="testFileName"
+            type="text"
+            placeholder="请输入要测试的文件名"
+            class="input"
+            @keyup.enter="handleTestFile"
+          />
+          <button
+            type="button"
+            class="btn btn-primary shrink-0"
+            @click="handleTestFile"
+          >
+            测试
+          </button>
+        </div>
 
-.test-result {
-  margin-top: 20px;
-}
+        <div v-if="testResult" class="space-y-3">
+          <div
+            :class="[
+              'rounded-xl px-4 py-3 text-sm font-medium',
+              testResult.shouldFilter
+                ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-200'
+                : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+            ]"
+          >
+            {{ testResult.shouldFilter ? "文件将被过滤" : "文件将被保留" }}
+          </div>
 
-.test-reason {
-  padding: 10px;
-  background-color: #f5f7fa;
-  border-radius: 4px;
-}
-</style>
+          <div v-if="testResult.matchingRules.length > 0" class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>关键词</th>
+                  <th>匹配模式</th>
+                  <th>过滤类型</th>
+                  <th>优先级</th>
+                  <th>匹配文本</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(r, idx) in testResult.matchingRules"
+                  :key="idx"
+                >
+                  <td>{{ r.keyword }}</td>
+                  <td>{{ getMatchModeText(r.matchMode) }}</td>
+                  <td>
+                    <AppBadge :variant="r.filterType === 0 ? 'danger' : 'success'">
+                      {{ r.filterType === 0 ? "黑名单" : "白名单" }}
+                    </AppBadge>
+                  </td>
+                  <td>{{ r.priority }}</td>
+                  <td>{{ r.matchedText }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="text-xs text-slate-500">未匹配到任何规则</div>
+
+          <div class="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+            <strong>判断理由：</strong> {{ testResult.reason }}
+          </div>
+        </div>
+      </div>
+    </AppModal>
+  </div>
+</template>

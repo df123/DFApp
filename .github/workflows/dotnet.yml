@@ -51,6 +51,12 @@ jobs:
         run: pnpm lint:check
       - name: Build
         run: pnpm build
+      - name: Upload frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: client/dist
+          retention-days: 1
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -72,6 +78,13 @@ jobs:
             --runtime linux-x64 \
             --no-self-contained \
             --output publish
+      - name: Download frontend artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: web-dist
+      - name: Package frontend dist
+        run: tar -czf DFApp-web.tar.gz -C web-dist .
       - name: Zip publish files
         run: |
           cd publish
@@ -83,6 +96,8 @@ jobs:
           name: Preview Release ${{ github.run_number }}
           draft: false
           prerelease: true
-          files: DFApp-linux-x64.zip
+          files: |
+            DFApp-linux-x64.zip
+            DFApp-web.tar.gz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

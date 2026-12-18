@@ -1,331 +1,37 @@
-<template>
-  <div class="aria2-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">Aria2管理</span>
-          <div class="card-actions">
-            <el-button
-              v-permission="['DFApp.Aria2.Link']"
-              type="primary"
-              @click="handleGetAllLinks"
-            >
-              <el-icon><Link /></el-icon>
-              获取全部链接
-            </el-button>
-            <div v-permission="['DFApp.Aria2.Link']" class="video-only-switch">
-              <el-switch v-model="videoOnly" active-text="只获取视频文件" />
-            </div>
-            <el-button
-              v-permission="['DFApp.Aria2.Delete']"
-              type="danger"
-              @click="handleDeleteAll"
-            >
-              <el-icon><Delete /></el-icon>
-              删除全部
-            </el-button>
-            <el-button
-              v-permission="['DFApp.Aria2.Delete']"
-              type="warning"
-              @click="handleClearDownloadDirectory"
-            >
-              <el-icon><Delete /></el-icon>
-              清空下载目录
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <!-- 数据表格 -->
-      <pure-table
-        ref="tableRef"
-        :loading="loading"
-        :data="tableData"
-        :columns="columns"
-        :pagination="pagination"
-        :page-sizes="[10, 20, 50, 100]"
-        @page-size-change="handleSizeChange"
-        @page-current-change="handleCurrentChange"
-      >
-        <template #operation="{ row }">
-          <el-button
-            v-permission="['DFApp.Aria2.Link']"
-            size="small"
-            type="primary"
-            link
-            @click="handleGetLink(row)"
-          >
-            链接
-          </el-button>
-          <el-button
-            v-permission="['DFApp.Aria2.Delete']"
-            size="small"
-            type="danger"
-            link
-            @click="handleDelete(row)"
-          >
-            删除
-          </el-button>
-        </template>
-      </pure-table>
-    </el-card>
-
-    <!-- 链接内容对话框 -->
-    <el-dialog
-      v-model="linkDialogVisible"
-      title="链接地址"
-      width="600px"
-      :before-close="handleCloseLinkDialog"
-    >
-      <el-form label-width="100px">
-        <el-form-item label="链接地址">
-          <el-input v-model="linkContent" type="textarea" :rows="6" readonly />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button type="primary" @click="handleCopyLink">
-          <el-icon><DocumentCopy /></el-icon>
-          复制链接
-        </el-button>
-        <el-button @click="handleCloseLinkDialog">关闭</el-button>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
-import { Link, Delete, DocumentCopy } from "@element-plus/icons-vue";
+import { Link as LinkIcon, Trash2, Copy } from "lucide-vue-next";
 import { useAria2Api } from "@/api/aria2";
 import type { TellStatusResultDto } from "@/types/business";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
+import { formatDateTime } from "@/utils/format";
 
-// API 服务
 const aria2Api = useAria2Api();
 
-// 响应式数据
 const loading = ref(false);
-const tableRef = ref();
 const linkDialogVisible = ref(false);
 const linkContent = ref("");
 const videoOnly = ref(true);
 
-// 分页数据
-const pagination = reactive({
-  pageSize: 10,
-  currentPage: 1,
-  total: 0
-});
-
-// 表格数据
+const pagination = reactive({ pageSize: 10, currentPage: 1, total: 0 });
 const tableData = ref<TellStatusResultDto[]>([]);
 
-// 表格列配置
-const columns = ref([
-  {
-    label: "ID",
-    prop: "id",
-    width: 80
-  },
-  {
-    label: "GID",
-    prop: "gid",
-    minWidth: 120,
-    showOverflowTooltip: true
-  },
-  {
-    label: "状态",
-    prop: "status",
-    width: 100,
-    formatter: (row: TellStatusResultDto) => {
-      return getStatusText(row.status);
-    }
-  },
-  {
-    label: "大小",
-    prop: "totalLength",
-    width: 120,
-    formatter: (row: TellStatusResultDto) => {
-      return convertBytes(row.totalLength);
-    }
-  },
-  {
-    label: "文件",
-    prop: "files",
-    minWidth: 200,
-    showOverflowTooltip: true,
-    formatter: (row: TellStatusResultDto) => {
-      return row.files && row.files.length > 0 ? row.files[0].path : "-";
-    }
-  },
-  {
-    label: "创建时间",
-    prop: "creationTime",
-    width: 180,
-    formatter: (row: TellStatusResultDto) => {
-      return row.creationTime
-        ? new Date(row.creationTime).toLocaleString()
-        : "-";
-    }
-  },
-  {
-    label: "操作",
-    slot: "operation",
-    fixed: "right",
-    width: 150
-  }
-]);
-
-// 方法
-const loadTableData = async () => {
-  loading.value = true;
-  try {
-    const params = {
-      pageIndex: pagination.currentPage,
-      pageSize: pagination.pageSize
-    };
-
-    const result = await aria2Api.getAria2Status(params);
-    tableData.value = result.items;
-    pagination.total = result.totalCount;
-  } catch (error) {
-    console.error("加载Aria2数据失败:", error);
-    ElMessage.error("加载Aria2数据失败");
-  } finally {
-    loading.value = false;
-  }
-};
-
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  loadTableData();
-};
-
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  loadTableData();
-};
-
-const handleGetLink = async (row: TellStatusResultDto) => {
-  try {
-    const link = await aria2Api.getExternalLink(row.id);
-    linkContent.value = link;
-    linkDialogVisible.value = true;
-  } catch (error) {
-    console.error("获取链接失败:", error);
-    ElMessage.error("获取链接失败");
-  }
-};
-
-const handleGetAllLinks = async () => {
-  try {
-    const links = await aria2Api.getAllExternalLinks(videoOnly.value);
-    linkContent.value = links.join("\n");
-    linkDialogVisible.value = true;
-  } catch (error) {
-    console.error("获取全部链接失败:", error);
-    ElMessage.error("获取全部链接失败");
-  }
-};
-
-const handleCopyLink = async () => {
-  try {
-    await navigator.clipboard.writeText(linkContent.value);
-    ElMessage.success("复制成功！");
-  } catch (error) {
-    console.error("复制链接失败:", error);
-    ElMessage.error("复制链接失败");
-  }
-};
-
-const handleCloseLinkDialog = () => {
-  linkDialogVisible.value = false;
-  linkContent.value = "";
-};
-
-const handleDelete = async (row: TellStatusResultDto) => {
-  try {
-    await ElMessageBox.confirm(`您确定要删除吗 '${row.id}'?`, "删除确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
-    await aria2Api.delete(row.id);
-    ElMessage.success("删除成功！");
-    loadTableData();
-  } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除失败:", error);
-      ElMessage.error("删除失败");
-    }
-  }
-};
-
-const handleDeleteAll = async () => {
-  try {
-    await ElMessageBox.confirm(
-      "Are you sure you want to proceed?",
-      "删除全部确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
-    await aria2Api.deleteAll();
-    ElMessage.success("删除全部成功！");
-    loadTableData();
-  } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除全部失败:", error);
-      ElMessage.error("删除全部失败");
-    }
-  }
-};
-
-const handleClearDownloadDirectory = async () => {
-  try {
-    await ElMessageBox.confirm(
-      "确定要清空下载目录吗？此操作将删除目录下的所有文件和子文件夹，且不可恢复。",
-      "清空下载目录确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
-    await aria2Api.clearDownloadDirectory();
-    ElMessage.success("清空下载目录成功！");
-    loadTableData();
-  } catch (error) {
-    if (error !== "cancel") {
-      console.error("清空下载目录失败:", error);
-      ElMessage.error("清空下载目录失败");
-    }
-  }
-};
-
-// 工具函数：转换字节大小为可读格式
-const convertBytes = (bytes: string): string => {
-  const bytesNum = parseInt(bytes);
-  if (isNaN(bytesNum)) return "-";
-
+function convertBytes(bytes: string): string {
+  const bytesNum = Number.parseInt(bytes, 10);
+  if (Number.isNaN(bytesNum)) return "-";
   const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
   if (bytesNum === 0) return "0 Bytes";
-
   const i = Math.floor(Math.log(bytesNum) / Math.log(1024));
-  return (
-    Math.round((bytesNum / Math.pow(1024, i)) * 100) / 100 + " " + sizes[i]
-  );
-};
+  return `${Math.round((bytesNum / Math.pow(1024, i)) * 100) / 100} ${sizes[i]}`;
+}
 
-// 工具函数：获取状态文本
-const getStatusText = (status: string): string => {
-  const statusMap: Record<string, string> = {
+function getStatusText(status: string): string {
+  const map: Record<string, string> = {
     active: "活跃",
     waiting: "等待中",
     paused: "已暂停",
@@ -333,38 +39,247 @@ const getStatusText = (status: string): string => {
     complete: "已完成",
     removed: "已移除"
   };
-  return statusMap[status] || status;
-};
+  return map[status] || status;
+}
 
-// 生命周期
+async function loadTableData() {
+  loading.value = true;
+  try {
+    const result = await aria2Api.getAria2Status({
+      pageIndex: pagination.currentPage,
+      pageSize: pagination.pageSize
+    });
+    tableData.value = result.items || [];
+    pagination.total = result.totalCount || 0;
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "加载Aria2数据失败"));
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function handleGetLink(row: TellStatusResultDto) {
+  try {
+    linkContent.value = await aria2Api.getExternalLink(row.id);
+    linkDialogVisible.value = true;
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "获取链接失败"));
+  }
+}
+
+async function handleGetAllLinks() {
+  try {
+    const links = await aria2Api.getAllExternalLinks(videoOnly.value);
+    linkContent.value = links.join("\n");
+    linkDialogVisible.value = true;
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "获取全部链接失败"));
+  }
+}
+
+async function handleCopyLink() {
+  try {
+    await navigator.clipboard.writeText(linkContent.value);
+    toast.success("复制成功！");
+  } catch {
+    toast.error("复制链接失败");
+  }
+}
+
+async function handleDelete(row: TellStatusResultDto) {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: `确定要删除记录 '${row.id}' 吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
+  try {
+    await aria2Api.delete(row.id);
+    toast.success("删除成功！");
+    loadTableData();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "删除失败"));
+  }
+}
+
+async function handleDeleteAll() {
+  const ok = await confirmDialog({
+    title: "删除全部确认",
+    message: "确定要删除全部记录吗？",
+    danger: true
+  });
+  if (!ok) return;
+
+  try {
+    await aria2Api.deleteAll();
+    toast.success("删除全部成功！");
+    loadTableData();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "删除全部失败"));
+  }
+}
+
+async function handleClearDownloadDirectory() {
+  const ok = await confirmDialog({
+    title: "清空下载目录确认",
+    message:
+      "确定要清空下载目录吗？此操作将删除目录下的所有文件和子文件夹，且不可恢复。",
+    danger: true
+  });
+  if (!ok) return;
+
+  try {
+    await aria2Api.clearDownloadDirectory();
+    toast.success("清空下载目录成功！");
+    loadTableData();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "清空下载目录失败"));
+  }
+}
+
 onMounted(() => {
   loadTableData();
 });
 </script>
 
-<style scoped>
-.aria2-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">Aria2管理</h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          v-permission="['DFApp.Aria2.Link']"
+          type="button"
+          class="btn btn-primary btn-sm"
+          @click="handleGetAllLinks"
+        >
+          <LinkIcon class="h-3.5 w-3.5" />
+          获取全部链接
+        </button>
+        <label
+          v-permission="['DFApp.Aria2.Link']"
+          class="inline-flex items-center gap-1.5 text-xs text-slate-600"
+        >
+          <input
+            v-model="videoOnly"
+            type="checkbox"
+            class="h-4 w-4 accent-emerald-600"
+          />
+          只获取视频文件
+        </label>
+        <button
+          v-permission="['DFApp.Aria2.Delete']"
+          type="button"
+          class="btn btn-danger btn-sm"
+          @click="handleDeleteAll"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+          删除全部
+        </button>
+        <button
+          v-permission="['DFApp.Aria2.Delete']"
+          type="button"
+          class="btn btn-warning btn-sm"
+          @click="handleClearDownloadDirectory"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+          清空下载目录
+        </button>
+      </div>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body">
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>GID</th>
+                <th>状态</th>
+                <th>大小</th>
+                <th>文件</th>
+                <th>创建时间</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td>{{ row.id }}</td>
+                <td class="max-w-[140px] truncate">{{ row.gid }}</td>
+                <td>{{ getStatusText(row.status) }}</td>
+                <td class="whitespace-nowrap">
+                  {{ convertBytes(row.totalLength) }}
+                </td>
+                <td class="max-w-xs truncate">
+                  {{ row.files && row.files.length > 0 ? row.files[0].path : "-" }}
+                </td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.creationTime) }}
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    v-permission="['DFApp.Aria2.Link']"
+                    type="button"
+                    class="btn-link"
+                    @click="handleGetLink(row)"
+                  >
+                    链接
+                  </button>
+                  <button
+                    v-permission="['DFApp.Aria2.Delete']"
+                    type="button"
+                    class="btn-link-danger ml-2"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-.card-actions {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="loadTableData"
+        />
+      </template>
+    </div>
 
-.video-only-switch {
-  margin-left: 5px;
-}
-</style>
+    <AppModal v-model="linkDialogVisible" title="链接地址">
+      <div>
+        <label class="label">链接地址</label>
+        <textarea
+          v-model="linkContent"
+          rows="6"
+          readonly
+          class="textarea font-mono text-xs"
+        />
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-primary"
+          @click="handleCopyLink"
+        >
+          <Copy class="h-4 w-4" />
+          复制链接
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="linkDialogVisible = false"
+        >
+          关闭
+        </button>
+      </template>
+    </AppModal>
+  </div>
+</template>

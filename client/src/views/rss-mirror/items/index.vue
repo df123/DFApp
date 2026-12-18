@@ -1,209 +1,17 @@
-<template>
-  <div class="rss-mirror-items-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">RSS镜像条目</span>
-          <div>
-            <el-button type="danger" @click="handleClearAll"
-              >清空所有</el-button
-            >
-          </div>
-        </div>
-      </template>
-
-      <!-- 搜索表单 -->
-      <el-form :inline="true" :model="searchForm" class="search-form">
-        <el-form-item label="RSS源">
-          <el-select
-            v-model="searchForm.rssSourceId"
-            placeholder="全部"
-            clearable
-            style="width: 300px"
-            @change="handleSearch"
-          >
-            <el-option
-              v-for="source in rssSources"
-              :key="source.id"
-              :label="source.name"
-              :value="source.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="关键词">
-          <el-input
-            v-model="searchForm.filter"
-            placeholder="搜索标题或描述"
-            clearable
-            @clear="handleSearch"
-          />
-        </el-form-item>
-        <el-form-item label="下载状态">
-          <el-select
-            v-model="searchForm.isDownloaded"
-            placeholder="全部"
-            clearable
-            @change="handleSearch"
-          >
-            <el-option label="已下载" :value="true" />
-            <el-option label="未下载" :value="false" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间范围">
-          <el-date-picker
-            v-model="dateRange"
-            type="datetimerange"
-            range-separator="至"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            @change="handleDateChange"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
-          <el-button @click="handleReset">重置</el-button>
-        </el-form-item>
-      </el-form>
-
-      <!-- 表格 -->
-      <el-table
-        v-loading="loading"
-        :data="tableData"
-        stripe
-        style="width: 100%"
-        @selection-change="handleSelectionChange"
-      >
-        <el-table-column type="selection" width="55" />
-        <el-table-column
-          prop="title"
-          label="标题"
-          min-width="200"
-          show-overflow-tooltip
-        />
-        <el-table-column prop="rssSourceName" label="RSS源" width="150" />
-        <el-table-column prop="link" label="链接" width="100">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openLink(row.link)">
-              打开
-            </el-button>
-          </template>
-        </el-table-column>
-        <el-table-column prop="publishDate" label="发布时间" width="180">
-          <template #default="{ row }">
-            {{ row.publishDate ? formatDate(row.publishDate) : "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="seeders" label="做种" width="80">
-          <template #default="{ row }">
-            <el-tag
-              v-if="row.seeders !== null && row.seeders !== undefined"
-              type="success"
-            >
-              {{ row.seeders }}
-            </el-tag>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="leechers" label="下载" width="80">
-          <template #default="{ row }">
-            <el-tag
-              v-if="row.leechers !== null && row.leechers !== undefined"
-              type="warning"
-            >
-              {{ row.leechers }}
-            </el-tag>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="下载状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.isDownloaded ? 'success' : 'info'">
-              {{ row.isDownloaded ? "已下载" : "未下载" }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="creationTime" label="抓取时间" width="180">
-          <template #default="{ row }">
-            {{ formatDate(row.creationTime) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              link
-              :disabled="row.isDownloaded"
-              @click="handleDownload(row)"
-            >
-              下载
-            </el-button>
-            <el-button
-              size="small"
-              type="danger"
-              link
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <!-- 批量操作 -->
-      <div v-if="selectedRows.length > 0" class="batch-actions">
-        <span class="selected-info">已选择 {{ selectedRows.length }} 项</span>
-        <el-button type="danger" @click="handleBatchDelete">批量删除</el-button>
-      </div>
-
-      <!-- 分页 -->
-      <el-pagination
-        v-model:current-page="pagination.page"
-        v-model:page-size="pagination.pageSize"
-        :total="pagination.total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        style="justify-content: flex-end; margin-top: 20px"
-        @current-change="fetchData"
-        @size-change="fetchData"
-      />
-    </el-card>
-
-    <!-- 下载选项对话框 -->
-    <el-dialog v-model="showDownloadDialog" title="下载选项" width="500px">
-      <el-form label-width="140px">
-        <el-form-item label="仅下载视频">
-          <el-switch v-model="downloadOptions.videoOnly" />
-          <div class="form-tip">仅适用于.torrent文件</div>
-        </el-form-item>
-        <el-form-item label="启用关键词过滤">
-          <el-switch v-model="downloadOptions.enableKeywordFilter" />
-          <div class="form-tip">根据关键词过滤规则过滤文件</div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showDownloadDialog = false">取消</el-button>
-        <el-button
-          type="primary"
-          :loading="downloadLoading"
-          @click="confirmDownload"
-        >
-          确定
-        </el-button>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, reactive, watch, onMounted } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ref, reactive, onMounted } from "vue";
 import { rssMirrorApi } from "@/api/rssMirror";
 import { rssSourceApi } from "@/api/rssSource";
 import type { RssMirrorItemDto, RssSourceDto } from "@/types/business";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
+import { formatDateTime } from "@/utils/format";
 
-// 搜索表单
 const searchForm = reactive({
   rssSourceId: undefined as number | undefined,
   filter: "",
@@ -212,24 +20,12 @@ const searchForm = reactive({
   endTime: ""
 });
 
-const dateRange = ref<[string, string]>(["", ""]);
-
-// 分页
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  total: 0
-});
-
-// 表格数据
+const pagination = reactive({ page: 1, pageSize: 10, total: 0 });
 const loading = ref(false);
 const tableData = ref<RssMirrorItemDto[]>([]);
-const selectedRows = ref<RssMirrorItemDto[]>([]);
-
-// RSS源列表
+const selectedIds = ref<number[]>([]);
 const rssSources = ref<RssSourceDto[]>([]);
 
-// 下载选项对话框
 const showDownloadDialog = ref(false);
 const downloadLoading = ref(false);
 const downloadOptions = reactive({
@@ -238,15 +34,7 @@ const downloadOptions = reactive({
 });
 let currentDownloadItem: RssMirrorItemDto | null = null;
 
-// 对话框关闭时重置loading状态
-watch(showDownloadDialog, val => {
-  if (!val) {
-    downloadLoading.value = false;
-  }
-});
-
-// 获取数据
-const fetchData = async () => {
+async function fetchData() {
   loading.value = true;
   try {
     const result = await rssMirrorApi.getList({
@@ -257,138 +45,106 @@ const fetchData = async () => {
     });
     tableData.value = result.items || [];
     pagination.total = result.totalCount || 0;
+    selectedIds.value = [];
   } catch (error) {
-    console.error("获取RSS镜像条目失败:", error);
-    ElMessage.error("获取RSS镜像条目失败");
+    toast.error(extractErrorMessage(error, "获取RSS镜像条目失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 获取RSS源列表
-const fetchRssSources = async () => {
+async function fetchRssSources() {
   try {
-    const result = await rssSourceApi.getList({
-      pageIndex: 1,
-      pageSize: 1000
-    });
+    const result = await rssSourceApi.getList({ pageIndex: 1, pageSize: 1000 });
     rssSources.value = result.items || [];
-  } catch (error) {
-    console.error("获取RSS源列表失败:", error);
+  } catch {
+    // 忽略
   }
-};
+}
 
-// 搜索
-const handleSearch = () => {
+function handleSearch() {
   pagination.page = 1;
   fetchData();
-};
+}
 
-// 重置
-const handleReset = () => {
+function handleReset() {
   searchForm.rssSourceId = undefined;
   searchForm.filter = "";
   searchForm.isDownloaded = undefined;
   searchForm.startTime = "";
   searchForm.endTime = "";
-  dateRange.value = ["", ""];
   handleSearch();
-};
+}
 
-// 日期范围变化
-const handleDateChange = (value: [string, string] | null) => {
-  if (value && value.length === 2) {
-    searchForm.startTime = value[0];
-    searchForm.endTime = value[1];
-  } else {
-    searchForm.startTime = "";
-    searchForm.endTime = "";
-  }
-  handleSearch();
-};
+function toggleSelect(id: number) {
+  const idx = selectedIds.value.indexOf(id);
+  if (idx === -1) selectedIds.value.push(id);
+  else selectedIds.value.splice(idx, 1);
+}
 
-// 选择变化
-const handleSelectionChange = (rows: RssMirrorItemDto[]) => {
-  selectedRows.value = rows;
-};
+function toggleSelectAll(e: Event) {
+  const checked = (e.target as HTMLInputElement).checked;
+  selectedIds.value = checked ? tableData.value.map(r => r.id) : [];
+}
 
-// 删除
-const handleDelete = async (row: RssMirrorItemDto) => {
+async function handleDelete(row: RssMirrorItemDto) {
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: `确定要删除条目 “${row.title}” 吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(`确定要删除条目 "${row.title}" 吗？`, "提示", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
     await rssMirrorApi.delete(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     fetchData();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除失败:", error);
-      ElMessage.error("删除失败");
-    }
+    toast.error(extractErrorMessage(error, "删除失败"));
   }
-};
+}
 
-// 批量删除
-const handleBatchDelete = async () => {
+async function handleBatchDelete() {
+  if (selectedIds.value.length === 0) return;
+  const ok = await confirmDialog({
+    title: "批量删除确认",
+    message: `确定要删除选中的 ${selectedIds.value.length} 项吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除选中的 ${selectedRows.value.length} 项吗？`,
-      "提示",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
-    const ids = selectedRows.value.map(row => row.id);
-    await rssMirrorApi.deleteMany(ids);
-    ElMessage.success("批量删除成功");
+    await rssMirrorApi.deleteMany(selectedIds.value);
+    toast.success("批量删除成功");
     fetchData();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("批量删除失败:", error);
-      ElMessage.error("批量删除失败");
-    }
+    toast.error(extractErrorMessage(error, "批量删除失败"));
   }
-};
+}
 
-// 清空所有
-const handleClearAll = async () => {
+async function handleClearAll() {
+  const ok = await confirmDialog({
+    title: "警告",
+    message: "确定要清空所有RSS镜像数据吗？此操作不可恢复！",
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(
-      "确定要清空所有RSS镜像数据吗？此操作不可恢复！",
-      "警告",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "error"
-      }
-    );
-
     await rssMirrorApi.clearAll();
-    ElMessage.success("清空成功");
+    toast.success("清空成功");
     fetchData();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("清空失败:", error);
-      ElMessage.error("清空失败");
-    }
+    toast.error(extractErrorMessage(error, "清空失败"));
   }
-};
+}
 
-// 下载
-const handleDownload = (row: RssMirrorItemDto) => {
+function handleDownload(row: RssMirrorItemDto) {
   currentDownloadItem = row;
   showDownloadDialog.value = true;
-};
+}
 
-// 确认下载
-const confirmDownload = async () => {
+async function confirmDownload() {
   if (!currentDownloadItem) return;
   downloadLoading.value = true;
   try {
@@ -397,74 +153,248 @@ const confirmDownload = async () => {
       downloadOptions.videoOnly,
       downloadOptions.enableKeywordFilter
     );
-    ElMessage.success("已添加到下载队列");
+    toast.success("已添加到下载队列");
     showDownloadDialog.value = false;
     fetchData();
-  } catch (error: any) {
-    console.error("下载失败:", error);
-    ElMessage.error(error.message || "下载失败");
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "下载失败"));
   } finally {
     downloadLoading.value = false;
   }
-};
+}
 
-// 打开链接
-const openLink = (url: string) => {
+function openLink(url: string) {
   window.open(url, "_blank");
-};
+}
 
-// 格式化日期
-const formatDate = (dateStr: string) => {
-  return new Date(dateStr).toLocaleString("zh-CN");
-};
-
-// 生命周期
 onMounted(() => {
   fetchRssSources();
   fetchData();
 });
 </script>
 
-<style scoped>
-.rss-mirror-items-container {
-  height: 100%;
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">RSS镜像条目</h1>
+      <button
+        type="button"
+        class="btn btn-danger btn-sm"
+        @click="handleClearAll"
+      >
+        清空所有
+      </button>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+        <select
+          v-model="searchForm.rssSourceId"
+          class="select"
+          @change="handleSearch"
+        >
+          <option :value="undefined">全部 RSS 源</option>
+          <option v-for="s in rssSources" :key="s.id" :value="s.id">
+            {{ s.name }}
+          </option>
+        </select>
+        <input
+          v-model="searchForm.filter"
+          type="text"
+          placeholder="搜索标题或描述"
+          class="input"
+          @keyup.enter="handleSearch"
+        />
+        <select
+          v-model="searchForm.isDownloaded"
+          class="select"
+          @change="handleSearch"
+        >
+          <option :value="undefined">全部下载状态</option>
+          <option :value="true">已下载</option>
+          <option :value="false">未下载</option>
+        </select>
+        <input
+          v-model="searchForm.startTime"
+          type="datetime-local"
+          class="input"
+          @change="handleSearch"
+        />
+        <input
+          v-model="searchForm.endTime"
+          type="datetime-local"
+          class="input"
+          @change="handleSearch"
+        />
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="btn btn-primary flex-1"
+            @click="handleSearch"
+          >
+            搜索
+          </button>
+          <button type="button" class="btn btn-secondary" @click="handleReset">
+            重置
+          </button>
+        </div>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #303133;
-}
+      <div
+        v-if="selectedIds.length > 0"
+        class="flex items-center gap-3 rounded-xl bg-slate-100 p-3 text-sm"
+      >
+        <span>已选择 {{ selectedIds.length }} 项</span>
+        <button
+          type="button"
+          class="btn btn-danger btn-sm"
+          @click="handleBatchDelete"
+        >
+          批量删除
+        </button>
+      </div>
 
-.search-form {
-  margin-bottom: 20px;
-}
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.batch-actions {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 10px;
-  margin-top: 15px;
-  background-color: #f5f7fa;
-  border-radius: 4px;
-}
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="w-10">
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 accent-emerald-600"
+                    :checked="
+                      tableData.length > 0 &&
+                      selectedIds.length === tableData.length
+                    "
+                    @change="toggleSelectAll"
+                  />
+                </th>
+                <th>标题</th>
+                <th>RSS源</th>
+                <th>链接</th>
+                <th>发布时间</th>
+                <th>做种/下载</th>
+                <th>状态</th>
+                <th>抓取时间</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td>
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 accent-emerald-600"
+                    :checked="selectedIds.includes(row.id)"
+                    @change="toggleSelect(row.id)"
+                  />
+                </td>
+                <td class="max-w-xs truncate font-medium" :title="row.title">
+                  {{ row.title }}
+                </td>
+                <td class="whitespace-nowrap">{{ row.rssSourceName }}</td>
+                <td>
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="openLink(row.link)"
+                  >
+                    打开
+                  </button>
+                </td>
+                <td class="whitespace-nowrap text-xs">
+                  {{ formatDateTime(row.publishDate) }}
+                </td>
+                <td class="whitespace-nowrap text-xs">
+                  <span class="text-emerald-700">{{ row.seeders ?? "-" }}</span>
+                  /
+                  <span class="text-amber-700">{{ row.leechers ?? "-" }}</span>
+                </td>
+                <td>
+                  <AppBadge :variant="row.isDownloaded ? 'success' : 'neutral'">
+                    {{ row.isDownloaded ? "已下载" : "未下载" }}
+                  </AppBadge>
+                </td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.creationTime) }}
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    :disabled="row.isDownloaded"
+                    @click="handleDownload(row)"
+                  >
+                    下载
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-2"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-.selected-info {
-  font-weight: 500;
-  color: #606266;
-}
+        <AppPagination
+          v-model:page="pagination.page"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="fetchData"
+        />
+      </template>
+    </div>
 
-.form-tip {
-  margin-top: 5px;
-  font-size: 12px;
-  color: #909399;
-}
-</style>
+    <AppModal v-model="showDownloadDialog" title="下载选项" width="sm">
+      <div class="space-y-3 text-sm text-slate-700">
+        <label class="flex items-start gap-2">
+          <input
+            v-model="downloadOptions.videoOnly"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 accent-emerald-600"
+          />
+          <div>
+            <div class="font-medium">仅下载视频</div>
+            <div class="text-xs text-slate-400">仅适用于 .torrent 文件</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-2">
+          <input
+            v-model="downloadOptions.enableKeywordFilter"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 accent-emerald-600"
+          />
+          <div>
+            <div class="font-medium">启用关键词过滤</div>
+            <div class="text-xs text-slate-400">根据关键词过滤规则过滤文件</div>
+          </div>
+        </label>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="showDownloadDialog = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="downloadLoading"
+          @click="confirmDownload"
+        >
+          确定
+        </button>
+      </template>
+    </AppModal>
+  </div>
+</template>

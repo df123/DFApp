@@ -1,133 +1,73 @@
-<template>
-  <div class="expenditure-chart-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">支出图表 - 月度统计</span>
-          <div class="year-selector">
-            <el-select
-              v-model="selectedYear"
-              placeholder="选择年份"
-              class="year-select"
-              @change="handleYearChange"
-            >
-              <el-option
-                v-for="year in yearOptions"
-                :key="year"
-                :label="`${year}年`"
-                :value="year"
-              />
-            </el-select>
-          </div>
-        </div>
-      </template>
-
-      <!-- 图表区域 -->
-      <div class="chart-content">
-        <div class="chart-wrapper">
-          <canvas id="monthly-chart" ref="chartCanvas" />
-        </div>
-      </div>
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from "vue";
 import Chart from "chart.js/auto";
 import { bookkeepingExpenditureApi } from "@/api/bookkeeping";
 import type { MonthlyExpenditureDto } from "@/types/api";
+import { toast, extractErrorMessage } from "@/utils/toast";
 
-// 响应式数据
 const selectedYear = ref(new Date().getFullYear());
 const chartCanvas = ref<HTMLCanvasElement | null>(null);
 let chartInstance: Chart | null = null;
 
-// 年份选项（从当前年份到2024年）
-const yearOptions = ref<number[]>([]);
+const yearOptions: number[] = [];
 for (let year = new Date().getFullYear(); year >= 2024; year--) {
-  yearOptions.value.push(year);
+  yearOptions.push(year);
 }
 
-// 初始化图表
-const initChart = () => {
+function initChart() {
   if (!chartCanvas.value) return;
-
   const ctx = chartCanvas.value.getContext("2d");
   if (!ctx) return;
 
   chartInstance = new Chart(ctx, {
     type: "bar",
-    data: {
-      labels: [],
-      datasets: []
-    },
+    data: { labels: [], datasets: [] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
         y: {
           beginAtZero: true,
-          title: {
-            display: true,
-            text: "金额 (元)"
-          }
+          title: { display: true, text: "金额 (元)" }
         },
         x: {
-          title: {
-            display: true,
-            text: "月份"
-          }
+          title: { display: true, text: "月份" }
         }
       },
       plugins: {
         legend: {
           position: "top",
-          labels: {
-            usePointStyle: true
-          }
+          labels: { usePointStyle: true }
         },
         tooltip: {
           mode: "point",
           intersect: true,
           callbacks: {
-            title: function (context) {
-              return "月份: " + context[0].label;
-            },
-            label: function (context) {
-              return (
-                context.dataset.label +
-                ": " +
-                context.parsed.y.toFixed(2) +
-                " 元"
-              );
-            }
+            title: context => `月份: ${context[0].label}`,
+            label: context =>
+              `${context.dataset.label}: ${Number(context.parsed.y || 0).toFixed(2)} 元`
           }
         }
       }
     }
   });
 
-  // 加载初始数据
   loadChartData();
-};
+}
 
-// 加载图表数据
-const loadChartData = async () => {
+async function loadChartData() {
   try {
     const result = await bookkeepingExpenditureApi.getMonthlyExpenditure(
       selectedYear.value
     );
     updateChart(result);
   } catch (error) {
-    console.error("加载图表数据失败:", error);
+    toast.error(extractErrorMessage(error, "加载图表数据失败"));
   }
-};
+}
 
-// 更新图表数据
-const updateChart = (data: MonthlyExpenditureDto) => {
+function updateChart(data: MonthlyExpenditureDto) {
   if (!chartInstance) return;
-
   chartInstance.data = {
     labels: data.labels || [],
     datasets: [
@@ -181,20 +121,11 @@ const updateChart = (data: MonthlyExpenditureDto) => {
       }
     ]
   };
-
   chartInstance.update();
-};
+}
 
-// 年份变化处理
-const handleYearChange = () => {
-  loadChartData();
-};
-
-// 生命周期
 onMounted(() => {
-  nextTick(() => {
-    initChart();
-  });
+  nextTick(() => initChart());
 });
 
 onUnmounted(() => {
@@ -205,43 +136,25 @@ onUnmounted(() => {
 });
 </script>
 
-<style scoped>
-.expenditure-chart-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">支出图表 - 月度统计</h1>
+      <select
+        v-model.number="selectedYear"
+        class="select w-32"
+        @change="loadChartData"
+      >
+        <option v-for="year in yearOptions" :key="year" :value="year">
+          {{ year }}年
+        </option>
+      </select>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.year-selector {
-  display: flex;
-  align-items: center;
-}
-
-.year-select {
-  width: 150px;
-}
-
-.chart-content {
-  margin-top: 20px;
-}
-
-.chart-wrapper {
-  position: relative;
-  width: 100%;
-  height: 400px;
-}
-
-#monthly-chart {
-  width: 100% !important;
-  height: 100% !important;
-}
-</style>
+    <div class="card-body">
+      <div class="relative h-80 w-full sm:h-96">
+        <canvas ref="chartCanvas" />
+      </div>
+    </div>
+  </div>
+</template>

@@ -1,169 +1,143 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
+import {
+  Wallet,
+  Car,
+  Ticket,
+  Download,
+  Send,
+  Settings,
+  HardDrive
+} from "lucide-vue-next";
 import { configurationApi } from "@/api/configuration";
-import { getToken, hasPerms } from "@/utils/auth";
+import { authStore, hasPerms } from "@/stores/auth";
 
-defineOptions({
-  name: "Welcome"
-});
+const router = useRouter();
+const remainingDiskSpace = ref("");
+const diskLoading = ref(false);
+const canReadDisk = hasPerms("DFApp.ConfigurationInfo");
 
-const remainingDiskSpace = ref<string>("");
-const isLoading = ref<boolean>(false);
-const isAuthenticated = ref<boolean>(false);
-const hasPermission = ref<boolean>(false);
-
-// 检查用户是否已认证
-const checkAuthentication = async () => {
-  const token = await getToken();
-  isAuthenticated.value = !!(token && token.accessToken);
-};
-
-// 检查用户是否有权限
-const checkUserPermission = async () => {
-  try {
-    hasPermission.value = hasPerms("DFApp.ConfigurationInfo");
-  } catch (error) {
-    console.error("检查权限失败:", error);
-    hasPermission.value = false;
+const shortcuts = [
+  {
+    title: "记账管理",
+    desc: "记录日常支出、管理分类与月度趋势",
+    path: "/bookkeeping/expenditure",
+    icon: Wallet,
+    tone: "bg-emerald-50 text-emerald-700"
+  },
+  {
+    title: "电车管理",
+    desc: "车辆台账、充电/成本记录与油电对比",
+    path: "/electric-vehicle/vehicles",
+    icon: Car,
+    tone: "bg-sky-50 text-sky-700"
+  },
+  {
+    title: "彩票管理",
+    desc: "购买记录、开奖同步、统计分析与选号模拟",
+    path: "/lottery/buy",
+    icon: Ticket,
+    tone: "bg-amber-50 text-amber-700"
+  },
+  {
+    title: "下载与订阅",
+    desc: "Aria2 实时下载监控、RSS 镜像与关键词过滤",
+    path: "/download-subscription/aria2",
+    icon: Download,
+    tone: "bg-indigo-50 text-indigo-700"
+  },
+  {
+    title: "Telegram",
+    desc: "会话登录、媒体归档统计与外链分享",
+    path: "/telegram/media",
+    icon: Send,
+    tone: "bg-cyan-50 text-cyan-700"
+  },
+  {
+    title: "系统管理",
+    desc: "系统配置、动态 IP、文件上传、日志与账号权限",
+    path: "/system/configuration",
+    icon: Settings,
+    tone: "bg-slate-100 text-slate-700"
   }
-};
-
-// 获取剩余磁盘空间
-const fetchRemainingDiskSpace = async () => {
-  if (!isAuthenticated.value || !hasPermission.value) return;
-
-  try {
-    isLoading.value = true;
-    remainingDiskSpace.value = await configurationApi.getRemainingDiskSpace();
-  } catch (error) {
-    console.error("获取剩余磁盘空间失败:", error);
-  } finally {
-    isLoading.value = false;
-  }
-};
+];
 
 onMounted(async () => {
-  await checkAuthentication();
-  await checkUserPermission();
-  await fetchRemainingDiskSpace();
+  if (!canReadDisk) return;
+  diskLoading.value = true;
+  try {
+    remainingDiskSpace.value = await configurationApi.getRemainingDiskSpace();
+  } catch {
+    remainingDiskSpace.value = "";
+  } finally {
+    diskLoading.value = false;
+  }
 });
 </script>
 
 <template>
-  <div class="container">
-    <div class="p-5 text-center">
-      <div
-        class="d-inline-block bg-success text-white p-1 h5 rounded mb-4"
-        role="alert"
+  <div class="space-y-5">
+    <section
+      class="card bg-gradient-to-r from-emerald-600 to-teal-600 p-5 text-white sm:p-6"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p class="text-xs font-medium text-emerald-100">
+            你好，{{ authStore.nickname || authStore.username || "朋友" }}
+          </p>
+          <h1 class="mt-1 text-xl font-bold sm:text-2xl">欢迎使用应用程序</h1>
+          <p class="mt-1 text-sm text-emerald-50/90">
+            DFApp 个人记账与效率工具集已就绪。
+          </p>
+        </div>
+
+        <div
+          v-if="canReadDisk"
+          class="flex items-center gap-3 rounded-xl bg-white/15 px-4 py-2.5 backdrop-blur-xs"
+        >
+          <HardDrive class="h-5 w-5 text-emerald-100" />
+          <div>
+            <div class="text-[11px] text-emerald-100">剩余磁盘空间</div>
+            <div class="text-sm font-semibold">
+              {{
+                diskLoading
+                  ? "获取中..."
+                  : remainingDiskSpace || "暂无数据"
+              }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+      <button
+        v-for="item in shortcuts"
+        :key="item.path"
+        type="button"
+        class="card group flex items-start gap-3.5 p-4 text-left transition hover:border-emerald-300 hover:shadow-sm"
+        @click="router.push(item.path)"
       >
-        <h5 class="m-1">
-          <i class="fas fa-rocket" /> 恭喜，<strong>DFApp</strong> 已成功运行！
-        </h5>
-      </div>
-      <h1>欢迎使用应用程序</h1>
-
-      <p class="lead px-lg-5 mx-lg-5">
-        欢迎使用 DFApp 应用程序，这是一个功能强大的管理系统。
-      </p>
-
-      <!-- 显示剩余磁盘空间 -->
-      <div v-if="isAuthenticated && hasPermission" class="mt-4">
         <div
-          v-if="isLoading"
-          class="p-3 bg-primary text-white rounded shadow-lg"
+          :class="[
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+            item.tone
+          ]"
         >
-          <h5 class="mb-0">
-            <i class="fas fa-spinner fa-spin" /> 正在获取磁盘空间信息...
-          </h5>
+          <component :is="item.icon" class="h-5 w-5" />
         </div>
-        <div
-          v-else-if="remainingDiskSpace"
-          class="p-3 bg-primary text-white rounded shadow-lg"
-        >
-          <h5 class="mb-0">
-            <i class="fas fa-hdd" /> 剩余磁盘空间:
-            <strong>{{ remainingDiskSpace }}</strong>
-          </h5>
+        <div class="min-w-0 flex-1">
+          <h2
+            class="text-sm font-semibold text-slate-900 group-hover:text-emerald-700"
+          >
+            {{ item.title }}
+          </h2>
+          <p class="mt-1 text-xs leading-relaxed text-slate-500">
+            {{ item.desc }}
+          </p>
         </div>
-      </div>
-    </div>
+      </button>
+    </section>
   </div>
 </template>
-
-<style scoped>
-.container {
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
-.p-5 {
-  padding: 3rem !important;
-}
-
-.text-center {
-  text-align: center !important;
-}
-
-.bg-success {
-  background-color: #28a745 !important;
-}
-
-.text-white {
-  color: #fff !important;
-}
-
-.p-1 {
-  padding: 0.25rem !important;
-}
-
-.h5 {
-  font-size: 1.25rem;
-}
-
-.rounded {
-  border-radius: 0.25rem !important;
-}
-
-.mb-4 {
-  margin-bottom: 1.5rem !important;
-}
-
-.m-1 {
-  margin: 0.25rem !important;
-}
-
-.lead {
-  font-size: 1.25rem;
-  font-weight: 300;
-}
-
-.px-lg-5 {
-  padding-right: 3rem !important;
-  padding-left: 3rem !important;
-}
-
-.mx-lg-5 {
-  margin-right: 3rem !important;
-  margin-left: 3rem !important;
-}
-
-.mt-4 {
-  margin-top: 1.5rem !important;
-}
-
-.p-3 {
-  padding: 1rem !important;
-}
-
-.bg-primary {
-  background-color: #007bff !important;
-}
-
-.shadow-lg {
-  box-shadow: 0 1rem 3rem rgb(0 0 0 / 17.5%) !important;
-}
-
-.mb-0 {
-  margin-bottom: 0 !important;
-}
-</style>

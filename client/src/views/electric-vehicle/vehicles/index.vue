@@ -1,244 +1,25 @@
-<template>
-  <div class="vehicles-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">车辆管理</span>
-          <el-button type="primary" size="small" @click="handleCreate">
-            <el-icon><Plus /></el-icon>
-            新增车辆
-          </el-button>
-        </div>
-      </template>
-
-      <el-table :data="tableData" :loading="loading" stripe border>
-        <el-table-column prop="name" label="车辆名称" min-width="150" />
-        <el-table-column prop="brand" label="品牌" min-width="120" />
-        <el-table-column prop="model" label="型号" min-width="120" />
-        <el-table-column prop="licensePlate" label="车牌号" min-width="120" />
-        <el-table-column
-          prop="batteryCapacity"
-          label="电池容量"
-          min-width="100"
-        >
-          <template #default="{ row }">
-            {{ row.batteryCapacity ? row.batteryCapacity + " kWh" : "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="totalMileage" label="总里程" min-width="150">
-          <template #default="{ row }">
-            <div>{{ row.totalMileage.toFixed(0) }} km</div>
-            <div v-if="row.mileageLastUpdatedTime" class="mileage-updated-at">
-              更新于 {{ formatMileageDate(row.mileageLastUpdatedTime) }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="remark" label="备注" show-overflow-tooltip />
-        <el-table-column label="操作" width="260" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleUpdateMileage(row)"
-            >
-              里程
-            </el-button>
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleShowMileageRecords(row)"
-            >
-              记录
-            </el-button>
-            <el-button
-              size="small"
-              type="primary"
-              link
-              @click="handleEdit(row)"
-            >
-              编辑
-            </el-button>
-            <el-button
-              size="small"
-              type="danger"
-              link
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <el-pagination
-        v-model:current-page="pagination.currentPage"
-        v-model:page-size="pagination.pageSize"
-        :total="pagination.total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        style="margin-top: 20px"
-        @size-change="handleSizeChange"
-        @current-change="handleCurrentChange"
-      />
-    </el-card>
-
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="600px"
-      :before-close="handleClose"
-    >
-      <el-form
-        ref="formRef"
-        :model="formData"
-        :rules="formRules"
-        label-width="100px"
-      >
-        <el-form-item label="车辆名称" prop="name">
-          <el-input v-model="formData.name" placeholder="请输入车辆名称" />
-        </el-form-item>
-        <el-form-item label="品牌" prop="brand">
-          <el-input v-model="formData.brand" placeholder="请输入品牌" />
-        </el-form-item>
-        <el-form-item label="型号" prop="model">
-          <el-input v-model="formData.model" placeholder="请输入型号" />
-        </el-form-item>
-        <el-form-item label="车牌号" prop="licensePlate">
-          <el-input
-            v-model="formData.licensePlate"
-            placeholder="请输入车牌号"
-          />
-        </el-form-item>
-        <el-form-item label="电池容量" prop="batteryCapacity">
-          <el-input-number
-            v-model="formData.batteryCapacity"
-            :min="0"
-            :precision="1"
-            :step="0.1"
-            style="width: 100%"
-          />
-          <span style="margin-left: 10px">kWh</span>
-        </el-form-item>
-        <el-form-item label="总里程" prop="totalMileage">
-          <el-input-number
-            v-model="formData.totalMileage"
-            :min="0"
-            :precision="0"
-            style="width: 100%"
-          />
-          <span style="margin-left: 10px">km</span>
-        </el-form-item>
-        <el-form-item label="购买日期">
-          <el-date-picker
-            v-model="formData.purchaseDate"
-            type="date"
-            placeholder="选择日期"
-            value-format="YYYY-MM-DD"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input
-            v-model="formData.remark"
-            type="textarea"
-            :rows="2"
-            placeholder="请输入备注"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="handleClose">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
-          确定
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      v-model="mileageDialogVisible"
-      :title="`里程记录 - ${currentMileageVehicle?.name ?? ''}`"
-      width="700px"
-    >
-      <el-table
-        v-loading="mileageLoading"
-        :data="mileageRecords"
-        stripe
-        border
-        max-height="480"
-      >
-        <el-table-column label="记录时间" min-width="150">
-          <template #default="{ row }">
-            {{ formatRecordTime(row.recordedTime) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="里程 (km)" min-width="100">
-          <template #default="{ row }">
-            {{ row.mileage.toFixed(0) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="较上次" min-width="100">
-          <template #default="{ row }">
-            <span
-              v-if="row.diff !== null"
-              :class="row.diff >= 0 ? 'mileage-diff' : 'mileage-diff-negative'"
-            >
-              {{ (row.diff >= 0 ? "+" : "") + row.diff.toFixed(0) }} km
-            </span>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="备注" min-width="120" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ row.remark || "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              size="small"
-              type="danger"
-              link
-              @click="handleDeleteMileageRecord(row)"
-            >
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-dialog>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
-import { Plus } from "@element-plus/icons-vue";
+import { Plus } from "lucide-vue-next";
 import { electricVehicleApi } from "@/api/electric-vehicle";
 import type {
   ElectricVehicleDto,
   CreateUpdateElectricVehicleDto,
-  ElectricVehicleMileageRecordDto,
-  PagedResultDto
+  ElectricVehicleMileageRecordDto
 } from "@/types/api";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
 
 const loading = ref(false);
 const submitting = ref(false);
 const dialogVisible = ref(false);
-const formRef = ref<FormInstance>();
 const tableData = ref<ElectricVehicleDto[]>([]);
 
-const pagination = reactive({
-  pageSize: 10,
-  currentPage: 1,
-  total: 0
-});
+const pagination = reactive({ pageSize: 10, currentPage: 1, total: 0 });
 
 const formData = ref<CreateUpdateElectricVehicleDto>({
   name: "",
@@ -247,123 +28,20 @@ const formData = ref<CreateUpdateElectricVehicleDto>({
   licensePlate: "",
   batteryCapacity: undefined,
   totalMileage: 0,
-  purchaseDate: null as string | null,
+  purchaseDate: null,
   remark: ""
 });
 
 const currentEditId = ref<string | null>(null);
-
 const dialogTitle = ref("新增车辆");
 
-const formRules: FormRules = {
-  name: [{ required: true, message: "请输入车辆名称", trigger: "blur" }]
-};
+// 独立里程弹窗
+const mileagePromptVisible = ref(false);
+const mileagePromptVehicle = ref<ElectricVehicleDto | null>(null);
+const mileagePromptValue = ref(0);
+const mileagePromptSaving = ref(false);
 
-const loadTableData = async () => {
-  loading.value = true;
-  try {
-    const result = await electricVehicleApi.getVehicles({
-      pageIndex: pagination.currentPage,
-      pageSize: pagination.pageSize
-    });
-    tableData.value = result.items;
-    pagination.total = result.totalCount;
-  } catch (error) {
-    console.error("加载数据失败:", error);
-    ElMessage.error("加载数据失败");
-  } finally {
-    loading.value = false;
-  }
-};
-
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  loadTableData();
-};
-
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  loadTableData();
-};
-
-const handleCreate = () => {
-  currentEditId.value = null;
-  Object.assign(formData.value, {
-    name: "",
-    brand: "",
-    model: "",
-    licensePlate: "",
-    batteryCapacity: undefined,
-    totalMileage: 0,
-    purchaseDate: null as string | null,
-    remark: ""
-  });
-  dialogTitle.value = "新增车辆";
-  dialogVisible.value = true;
-};
-
-const handleEdit = (row: ElectricVehicleDto) => {
-  currentEditId.value = row.id;
-  Object.assign(formData.value, {
-    name: row.name,
-    brand: row.brand || "",
-    model: row.model || "",
-    licensePlate: row.licensePlate || "",
-    batteryCapacity: row.batteryCapacity,
-    totalMileage: row.totalMileage,
-    purchaseDate: row.purchaseDate ?? null,
-    remark: row.remark || ""
-  });
-  dialogTitle.value = "编辑车辆";
-  dialogVisible.value = true;
-};
-
-const handleDelete = async (row: ElectricVehicleDto) => {
-  try {
-    await ElMessageBox.confirm(`确定要删除车辆"${row.name}"吗？`, "删除确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
-    await electricVehicleApi.deleteVehicle(row.id);
-    ElMessage.success("删除成功");
-    loadTableData();
-  } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除失败:", error);
-      ElMessage.error("删除失败");
-    }
-  }
-};
-
-// 独立更新当前总里程：不依赖充电记录，随时记录表显里程
-const handleUpdateMileage = async (row: ElectricVehicleDto) => {
-  try {
-    const { value } = await ElMessageBox.prompt(
-      `请输入「${row.name}」的当前总里程（km）`,
-      "更新里程",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        inputValue: String(row.totalMileage ?? 0),
-        inputPattern: /^\d+(\.\d+)?$/,
-        inputErrorMessage: "请输入有效的里程数值"
-      }
-    );
-
-    await electricVehicleApi.updateVehicleMileage(row.id, Number(value));
-    ElMessage.success("里程已更新");
-    loadTableData();
-  } catch (error) {
-    if (error !== "cancel") {
-      console.error("更新里程失败:", error);
-      ElMessage.error("更新里程失败");
-    }
-  }
-};
-
+// 里程记录弹窗
 const mileageDialogVisible = ref(false);
 const mileageLoading = ref(false);
 const currentMileageVehicle = ref<ElectricVehicleDto | null>(null);
@@ -372,7 +50,101 @@ type MileageRecordRow = ElectricVehicleMileageRecordDto & {
 };
 const mileageRecords = ref<MileageRecordRow[]>([]);
 
-const loadMileageRecords = async (vehicleId: string) => {
+async function loadTableData() {
+  loading.value = true;
+  try {
+    const result = await electricVehicleApi.getVehicles({
+      pageIndex: pagination.currentPage,
+      pageSize: pagination.pageSize
+    });
+    tableData.value = result.items || [];
+    pagination.total = result.totalCount || 0;
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "加载数据失败"));
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleCreate() {
+  currentEditId.value = null;
+  formData.value = {
+    name: "",
+    brand: "",
+    model: "",
+    licensePlate: "",
+    batteryCapacity: undefined,
+    totalMileage: 0,
+    purchaseDate: null,
+    remark: ""
+  };
+  dialogTitle.value = "新增车辆";
+  dialogVisible.value = true;
+}
+
+function handleEdit(row: ElectricVehicleDto) {
+  currentEditId.value = row.id;
+  formData.value = {
+    name: row.name,
+    brand: row.brand || "",
+    model: row.model || "",
+    licensePlate: row.licensePlate || "",
+    batteryCapacity: row.batteryCapacity,
+    totalMileage: row.totalMileage,
+    purchaseDate: row.purchaseDate ? row.purchaseDate.split("T")[0] : null,
+    remark: row.remark || ""
+  };
+  dialogTitle.value = "编辑车辆";
+  dialogVisible.value = true;
+}
+
+async function handleDelete(row: ElectricVehicleDto) {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: `确定要删除车辆“${row.name}”吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
+  try {
+    await electricVehicleApi.deleteVehicle(row.id);
+    toast.success("删除成功");
+    loadTableData();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "删除失败"));
+  }
+}
+
+function handleUpdateMileage(row: ElectricVehicleDto) {
+  mileagePromptVehicle.value = row;
+  mileagePromptValue.value = Number(row.totalMileage ?? 0);
+  mileagePromptVisible.value = true;
+}
+
+async function submitMileageUpdate() {
+  if (!mileagePromptVehicle.value) return;
+  const val = Number(mileagePromptValue.value);
+  if (!Number.isFinite(val) || val < 0) {
+    toast.warning("请输入有效的里程数值");
+    return;
+  }
+  mileagePromptSaving.value = true;
+  try {
+    await electricVehicleApi.updateVehicleMileage(
+      mileagePromptVehicle.value.id,
+      val
+    );
+    toast.success("里程已更新");
+    mileagePromptVisible.value = false;
+    loadTableData();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "更新里程失败"));
+  } finally {
+    mileagePromptSaving.value = false;
+  }
+}
+
+async function loadMileageRecords(vehicleId: string) {
   mileageLoading.value = true;
   try {
     const records = await electricVehicleApi.getMileageRecords(vehicleId);
@@ -384,45 +156,38 @@ const loadMileageRecords = async (vehicleId: string) => {
           : null
     }));
   } catch (error) {
-    console.error("加载里程记录失败:", error);
-    ElMessage.error("加载里程记录失败");
+    toast.error(extractErrorMessage(error, "加载里程记录失败"));
   } finally {
     mileageLoading.value = false;
   }
-};
+}
 
-const handleShowMileageRecords = async (row: ElectricVehicleDto) => {
+async function handleShowMileageRecords(row: ElectricVehicleDto) {
   currentMileageVehicle.value = row;
   mileageDialogVisible.value = true;
   await loadMileageRecords(row.id);
-};
+}
 
-const handleDeleteMileageRecord = async (row: MileageRecordRow) => {
+async function handleDeleteMileageRecord(row: MileageRecordRow) {
+  const ok = await confirmDialog({
+    title: "删除确认",
+    message: `确定要删除该条里程记录（${formatRecordTime(row.recordedTime)} / ${row.mileage.toFixed(0)} km）吗？删除后油电对比将不再使用该快照。`,
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除该条里程记录（${formatRecordTime(row.recordedTime)} / ${row.mileage.toFixed(0)} km）吗？删除后油电对比将不再使用该快照。`,
-      "删除确认",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
     await electricVehicleApi.deleteMileageRecord(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     if (currentMileageVehicle.value) {
       await loadMileageRecords(currentMileageVehicle.value.id);
     }
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除里程记录失败:", error);
-      ElMessage.error("删除里程记录失败");
-    }
+    toast.error(extractErrorMessage(error, "删除里程记录失败"));
   }
-};
+}
 
-const formatRecordTime = (value: string) => {
+function formatRecordTime(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
@@ -433,26 +198,18 @@ const formatRecordTime = (value: string) => {
         hour: "2-digit",
         minute: "2-digit"
       });
-};
+}
 
-const formatMileageDate = (value: string) => {
+function formatMileageDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString("zh-CN");
-};
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("zh-CN");
+}
 
-const handleClose = () => {
-  dialogVisible.value = false;
-  formRef.value?.clearValidate();
-};
-
-const handleSubmit = async () => {
-  if (!formRef.value) return;
-
-  const valid = await formRef.value.validate();
-  if (!valid) return;
-
+async function handleSubmit() {
+  if (!formData.value.name?.trim()) {
+    toast.warning("请输入车辆名称");
+    return;
+  }
   submitting.value = true;
   try {
     if (currentEditId.value) {
@@ -460,58 +217,294 @@ const handleSubmit = async () => {
         currentEditId.value,
         formData.value
       );
-      ElMessage.success("更新成功");
+      toast.success("更新成功");
     } else {
       await electricVehicleApi.createVehicle(formData.value);
-      ElMessage.success("创建成功");
+      toast.success("创建成功");
     }
-
     dialogVisible.value = false;
     loadTableData();
   } catch (error) {
-    console.error("保存失败:", error);
-    ElMessage.error("保存失败");
+    toast.error(extractErrorMessage(error, "保存失败"));
   } finally {
     submitting.value = false;
   }
-};
+}
 
 onMounted(() => {
   loadTableData();
 });
 </script>
 
-<style scoped>
-.vehicles-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">车辆管理</h1>
+      <button type="button" class="btn btn-primary btn-sm" @click="handleCreate">
+        <Plus class="h-4 w-4" />
+        新增车辆
+      </button>
+    </div>
 
-.mileage-updated-at {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--el-text-color-secondary);
-}
+    <div class="card-body">
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>车辆名称</th>
+                <th>品牌</th>
+                <th>型号</th>
+                <th>车牌号</th>
+                <th>电池容量</th>
+                <th>总里程</th>
+                <th>备注</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td class="font-medium text-slate-900">{{ row.name }}</td>
+                <td>{{ row.brand || "-" }}</td>
+                <td>{{ row.model || "-" }}</td>
+                <td>{{ row.licensePlate || "-" }}</td>
+                <td>
+                  {{ row.batteryCapacity ? `${row.batteryCapacity} kWh` : "-" }}
+                </td>
+                <td>
+                  <div>{{ row.totalMileage.toFixed(0) }} km</div>
+                  <div
+                    v-if="row.mileageLastUpdatedTime"
+                    class="text-xs text-slate-400"
+                  >
+                    更新于 {{ formatMileageDate(row.mileageLastUpdatedTime) }}
+                  </div>
+                </td>
+                <td class="max-w-xs truncate">{{ row.remark || "-" }}</td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="handleUpdateMileage(row)"
+                  >
+                    里程
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link ml-1.5"
+                    @click="handleShowMileageRecords(row)"
+                  >
+                    记录
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link ml-1.5"
+                    @click="handleEdit(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-1.5"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="loadTableData"
+        />
+      </template>
+    </div>
 
-.mileage-diff {
-  color: var(--el-color-success);
-}
+    <AppModal v-model="dialogVisible" :title="dialogTitle">
+      <div class="space-y-4">
+        <div>
+          <label class="label">车辆名称 *</label>
+          <input
+            v-model="formData.name"
+            type="text"
+            placeholder="请输入车辆名称"
+            class="input"
+          />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label">品牌</label>
+            <input
+              v-model="formData.brand"
+              type="text"
+              placeholder="请输入品牌"
+              class="input"
+            />
+          </div>
+          <div>
+            <label class="label">型号</label>
+            <input
+              v-model="formData.model"
+              type="text"
+              placeholder="请输入型号"
+              class="input"
+            />
+          </div>
+        </div>
+        <div>
+          <label class="label">车牌号</label>
+          <input
+            v-model="formData.licensePlate"
+            type="text"
+            placeholder="请输入车牌号"
+            class="input"
+          />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label">电池容量 (kWh)</label>
+            <input
+              v-model.number="formData.batteryCapacity"
+              type="number"
+              step="0.1"
+              min="0"
+              class="input"
+            />
+          </div>
+          <div>
+            <label class="label">总里程 (km)</label>
+            <input
+              v-model.number="formData.totalMileage"
+              type="number"
+              step="1"
+              min="0"
+              class="input"
+            />
+          </div>
+        </div>
+        <div>
+          <label class="label">购买日期</label>
+          <input v-model="formData.purchaseDate" type="date" class="input" />
+        </div>
+        <div>
+          <label class="label">备注</label>
+          <textarea
+            v-model="formData.remark"
+            rows="2"
+            placeholder="请输入备注"
+            class="textarea"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="dialogVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="submitting"
+          @click="handleSubmit"
+        >
+          {{ submitting ? "提交中..." : "确定" }}
+        </button>
+      </template>
+    </AppModal>
 
-.mileage-diff-negative {
-  color: var(--el-color-danger);
-}
+    <AppModal
+      v-model="mileagePromptVisible"
+      :title="`更新里程 - ${mileagePromptVehicle?.name ?? ''}`"
+      width="sm"
+    >
+      <div>
+        <label class="label">当前总里程 (km)</label>
+        <input
+          v-model.number="mileagePromptValue"
+          type="number"
+          step="1"
+          min="0"
+          class="input"
+          @keyup.enter="submitMileageUpdate"
+        />
+      </div>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="mileagePromptVisible = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="mileagePromptSaving"
+          @click="submitMileageUpdate"
+        >
+          确定
+        </button>
+      </template>
+    </AppModal>
 
-:deep(.el-dialog) {
-  max-width: 94%;
-}
-</style>
+    <AppModal
+      v-model="mileageDialogVisible"
+      :title="`里程记录 - ${currentMileageVehicle?.name ?? ''}`"
+      width="lg"
+    >
+      <AppLoading v-if="mileageLoading" />
+      <AppEmpty v-else-if="mileageRecords.length === 0" />
+      <div v-else class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>记录时间</th>
+              <th>里程 (km)</th>
+              <th>较上次</th>
+              <th>备注</th>
+              <th class="text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in mileageRecords" :key="row.id">
+              <td class="whitespace-nowrap">
+                {{ formatRecordTime(row.recordedTime) }}
+              </td>
+              <td>{{ row.mileage.toFixed(0) }}</td>
+              <td>
+                <span
+                  v-if="row.diff !== null"
+                  :class="row.diff >= 0 ? 'text-emerald-600' : 'text-rose-600'"
+                >
+                  {{ `${row.diff >= 0 ? "+" : ""}${row.diff.toFixed(0)} km` }}
+                </span>
+                <span v-else>-</span>
+              </td>
+              <td>{{ row.remark || "-" }}</td>
+              <td class="text-right">
+                <button
+                  type="button"
+                  class="btn-link-danger"
+                  @click="handleDeleteMileageRecord(row)"
+                >
+                  删除
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </AppModal>
+  </div>
+</template>

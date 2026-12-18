@@ -1,287 +1,175 @@
-<template>
-  <div class="gasoline-price-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">油价列表</span>
-          <el-button
-            type="primary"
-            :loading="refreshing"
-            @click="handleRefresh"
-          >
-            <el-icon><Refresh /></el-icon>
-            刷新油价
-          </el-button>
-        </div>
-      </template>
-
-      <div class="filter-bar">
-        <el-form :inline="true" :model="filterForm">
-          <el-form-item label="省份">
-            <el-select
-              v-model="filterForm.province"
-              placeholder="请选择省份"
-              clearable
-              style="width: 200px"
-              @change="handleSearch"
-            >
-              <el-option label="全部" value="" />
-              <el-option label="北京" value="北京" />
-              <el-option label="上海" value="上海" />
-              <el-option label="广东" value="广东" />
-              <el-option label="山东" value="山东" />
-              <el-option label="浙江" value="浙江" />
-              <el-option label="江苏" value="江苏" />
-              <el-option label="河北" value="河北" />
-              <el-option label="河南" value="河南" />
-              <el-option label="湖北" value="湖北" />
-              <el-option label="湖南" value="湖南" />
-              <el-option label="四川" value="四川" />
-              <el-option label="重庆" value="重庆" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="日期范围">
-            <el-date-picker
-              v-model="dateRange"
-              type="daterange"
-              range-separator="至"
-              start-placeholder="开始日期"
-              end-placeholder="结束日期"
-              @change="handleSearch"
-            />
-          </el-form-item>
-        </el-form>
-      </div>
-
-      <el-table
-        v-loading="loading"
-        :data="priceList"
-        stripe
-        border
-        style="width: 100%"
-      >
-        <el-table-column prop="province" label="省份" min-width="100" />
-        <el-table-column prop="date" label="日期" min-width="120">
-          <template #default="{ row }">
-            {{ formatDate(row.date) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price0H"
-          label="0号柴油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price0H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price89H"
-          label="89号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price89H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price90H"
-          label="90号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price90H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price92H"
-          label="92号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price92H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price93H"
-          label="93号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price93H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price95H"
-          label="95号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price95H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price97H"
-          label="97号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price97H) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="price98H"
-          label="98号汽油"
-          min-width="110"
-          align="right"
-        >
-          <template #default="{ row }">
-            {{ formatPrice(row.price98H) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="creationTime" label="创建时间" min-width="180">
-          <template #default="{ row }">
-            {{ formatDateTime(row.creationTime) }}
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <el-pagination
-        v-model:current-page="currentPage"
-        v-model:page-size="pageSize"
-        :total="total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        @size-change="handleSizeChange"
-        @current-change="handlePageChange"
-      />
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
-import { ElMessage } from "element-plus";
-import { Refresh } from "@element-plus/icons-vue";
+import { RefreshCw } from "lucide-vue-next";
 import { gasolinePriceApi } from "@/api/electric-vehicle";
 import type { GasolinePriceDto } from "@/types/api";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { formatDate, formatDateTime } from "@/utils/format";
 
-const filterForm = ref({
-  province: ""
-});
+const provinces = [
+  "北京",
+  "上海",
+  "广东",
+  "山东",
+  "浙江",
+  "江苏",
+  "河北",
+  "河南",
+  "湖北",
+  "湖南",
+  "四川",
+  "重庆"
+];
 
-const dateRange = ref<[Date, Date] | null>(null);
+const province = ref("");
+const startDate = ref("");
+const endDate = ref("");
 
 const priceList = ref<GasolinePriceDto[]>([]);
 const loading = ref(false);
 const refreshing = ref(false);
-
 const currentPage = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 
-const loadPrices = async () => {
+async function loadPrices() {
   loading.value = true;
   try {
     const params: any = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value
     };
-
-    if (filterForm.value.province) {
-      params.province = filterForm.value.province;
-    }
-
-    if (dateRange.value && dateRange.value.length === 2) {
-      params.startDate = dateRange.value[0].toISOString();
-      params.endDate = dateRange.value[1].toISOString();
-    }
+    if (province.value) params.province = province.value;
+    if (startDate.value) params.startDate = new Date(startDate.value).toISOString();
+    if (endDate.value) params.endDate = new Date(endDate.value).toISOString();
 
     const result = await gasolinePriceApi.getPrices(params);
     priceList.value = result.items || [];
     total.value = result.totalCount || 0;
   } catch (error) {
-    console.error("加载油价失败:", error);
-    ElMessage.error("加载油价失败");
+    toast.error(extractErrorMessage(error, "加载油价失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-const handleSearch = () => {
+function handleSearch() {
   currentPage.value = 1;
   loadPrices();
-};
+}
 
-const handleRefresh = async () => {
+async function handleRefresh() {
   refreshing.value = true;
   try {
     await gasolinePriceApi.refreshPrices();
-    ElMessage.success("油价刷新成功");
+    toast.success("油价刷新成功");
     loadPrices();
   } catch (error) {
-    console.error("刷新油价失败:", error);
-    ElMessage.error("刷新油价失败");
+    toast.error(extractErrorMessage(error, "刷新油价失败"));
   } finally {
     refreshing.value = false;
   }
-};
+}
 
-const handleSizeChange = (size: number) => {
-  pageSize.value = size;
-  currentPage.value = 1;
-  loadPrices();
-};
-
-const handlePageChange = (page: number) => {
-  currentPage.value = page;
-  loadPrices();
-};
-
-const formatDate = (date: string) => {
-  if (!date) return "-";
-  return new Date(date).toLocaleDateString("zh-CN");
-};
-
-const formatDateTime = (dateTime: string) => {
-  if (!dateTime) return "-";
-  return new Date(dateTime).toLocaleString("zh-CN");
-};
-
-const formatPrice = (price: number | undefined) => {
+function formatPrice(price?: number | null) {
   if (price === undefined || price === null) return "-";
-  return `￥${price.toFixed(2)}/升`;
-};
+  return `¥${price.toFixed(2)}/升`;
+}
 
 onMounted(() => {
   loadPrices();
 });
 </script>
 
-<style scoped>
-.gasoline-price-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">油价列表</h1>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        :disabled="refreshing"
+        @click="handleRefresh"
+      >
+        <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': refreshing }" />
+        刷新油价
+      </button>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <select v-model="province" class="select w-36" @change="handleSearch">
+          <option value="">全部省份</option>
+          <option v-for="p in provinces" :key="p" :value="p">{{ p }}</option>
+        </select>
+        <input
+          v-model="startDate"
+          type="date"
+          class="input w-40"
+          @change="handleSearch"
+        />
+        <span class="text-xs text-slate-400">至</span>
+        <input
+          v-model="endDate"
+          type="date"
+          class="input w-40"
+          @change="handleSearch"
+        />
+      </div>
 
-.card-title {
-  font-size: 18px;
-  font-weight: 600;
-}
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="priceList.length === 0" />
 
-.filter-bar {
-  margin-bottom: 20px;
-}
-</style>
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>省份</th>
+                <th>日期</th>
+                <th class="text-right">0号柴油</th>
+                <th class="text-right">89号</th>
+                <th class="text-right">90号</th>
+                <th class="text-right">92号</th>
+                <th class="text-right">93号</th>
+                <th class="text-right">95号</th>
+                <th class="text-right">97号</th>
+                <th class="text-right">98号</th>
+                <th>创建时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in priceList" :key="row.id">
+                <td class="font-medium text-slate-900">{{ row.province }}</td>
+                <td class="whitespace-nowrap">{{ formatDate(row.date) }}</td>
+                <td class="text-right">{{ formatPrice(row.price0H) }}</td>
+                <td class="text-right">{{ formatPrice(row.price89H) }}</td>
+                <td class="text-right">{{ formatPrice(row.price90H) }}</td>
+                <td class="text-right">{{ formatPrice(row.price92H) }}</td>
+                <td class="text-right">{{ formatPrice(row.price93H) }}</td>
+                <td class="text-right font-semibold text-emerald-700">
+                  {{ formatPrice(row.price95H) }}
+                </td>
+                <td class="text-right">{{ formatPrice(row.price97H) }}</td>
+                <td class="text-right">{{ formatPrice(row.price98H) }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.creationTime) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <AppPagination
+          v-model:page="currentPage"
+          v-model:page-size="pageSize"
+          :total="total"
+          @change="loadPrices"
+        />
+      </template>
+    </div>
+  </div>
+</template>

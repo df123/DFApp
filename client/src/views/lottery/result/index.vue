@@ -1,121 +1,27 @@
-<template>
-  <div class="lottery-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">开奖结果</span>
-        </div>
-      </template>
-
-      <!-- 数据表格 -->
-      <div class="table-container">
-        <el-table
-          v-loading="loading"
-          :data="tableData"
-          style="width: 100%"
-          stripe
-          @sort-change="handleSortChange"
-        >
-          <el-table-column prop="id" label="ID" sortable="custom" width="80" />
-          <el-table-column
-            prop="code"
-            label="期号"
-            sortable="custom"
-            width="120"
-          />
-          <el-table-column
-            prop="name"
-            label="彩票名称"
-            sortable="custom"
-            width="150"
-          />
-          <el-table-column prop="blue" label="蓝球号码" min-width="100">
-            <template #default="scope">
-              <span class="blue-number">{{ scope.row.blue }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="red" label="红球号码" min-width="300">
-            <template #default="scope">
-              <span class="red-number">{{ scope.row.red }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column
-            prop="date"
-            label="开奖日期"
-            sortable="custom"
-            min-width="120"
-          />
-          <el-table-column
-            prop="creationTime"
-            label="创建时间"
-            sortable="custom"
-            min-width="180"
-          >
-            <template #default="scope">
-              {{ formatDateTime(scope.row.creationTime) }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" fixed="right" width="120">
-            <template #default="scope">
-              <el-button
-                v-if="hasPermission('DFApp.Lottery.Delete')"
-                size="small"
-                type="danger"
-                link
-                @click="handleDelete(scope.row)"
-              >
-                删除
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-
-      <div class="pagination-container">
-        <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="totalCount"
-          layout="total, sizes, prev, pager, next, jumper"
-          @size-change="handleSizeChange"
-          @current-change="handleCurrentChange"
-        />
-      </div>
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
-import type { Sort } from "element-plus";
 import { lotteryResultApi } from "@/api/lottery";
 import type { LotteryResultDto } from "@/types/business";
 import type { PagedRequestDto, PagedResultDto } from "@/types/api";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
+import { formatDateTime } from "@/utils/format";
 
-// 简单的权限检查函数
-const hasPermission = (permission: string): boolean => {
-  // 这里应该根据实际的权限系统实现
-  // 暂时返回 true 以便测试
-  return true;
-};
-
-// 表格数据
 const tableData = ref<LotteryResultDto[]>([]);
 const loading = ref(false);
 const totalCount = ref(0);
 const currentPage = ref(1);
 const pageSize = ref(10);
 
-// 排序参数
 const sortParams = reactive({
   sortBy: "creationTime",
   sortOrder: "desc"
 });
 
-// 获取彩票结果列表
-const fetchLotteryResults = async () => {
+async function fetchLotteryResults() {
   loading.value = true;
   try {
     const params: PagedRequestDto = {
@@ -123,114 +29,113 @@ const fetchLotteryResults = async () => {
       pageSize: pageSize.value,
       sorting: `${sortParams.sortBy} ${sortParams.sortOrder}`
     };
-
     const result: PagedResultDto<LotteryResultDto> =
       await lotteryResultApi.getLotteryResults(params);
     tableData.value = result.items || [];
     totalCount.value = result.totalCount || 0;
   } catch (error) {
-    console.error("获取彩票结果失败:", error);
-    ElMessage.error("获取彩票结果失败");
+    toast.error(extractErrorMessage(error, "获取彩票结果失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 处理排序变化
-const handleSortChange = (sort: Sort) => {
-  if (sort.prop) {
-    sortParams.sortBy = sort.prop as string;
-    sortParams.sortOrder = sort.order === "ascending" ? "asc" : "desc";
-    fetchLotteryResults();
+function toggleSort(field: string) {
+  if (sortParams.sortBy === field) {
+    sortParams.sortOrder = sortParams.sortOrder === "asc" ? "desc" : "asc";
+  } else {
+    sortParams.sortBy = field;
+    sortParams.sortOrder = "desc";
   }
-};
+  fetchLotteryResults();
+}
 
-// 处理删除
-const handleDelete = async (row: LotteryResultDto) => {
+async function handleDelete(row: LotteryResultDto) {
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: `确定要删除期号为 ${row.code} 的彩票结果吗？`,
+    danger: true
+  });
+  if (!ok) return;
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除期号为 ${row.code} 的彩票结果吗？`,
-      "确认删除",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
-
     await lotteryResultApi.deleteLotteryResult(row.id);
-    ElMessage.success("删除成功");
+    toast.success("删除成功");
     fetchLotteryResults();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("删除彩票结果失败:", error);
-      ElMessage.error("删除失败");
-    }
+    toast.error(extractErrorMessage(error, "删除失败"));
   }
-};
+}
 
-// 处理分页大小变化
-const handleSizeChange = (newSize: number) => {
-  pageSize.value = newSize;
-  currentPage.value = 1;
-  fetchLotteryResults();
-};
-
-// 处理当前页变化
-const handleCurrentChange = (newPage: number) => {
-  currentPage.value = newPage;
-  fetchLotteryResults();
-};
-
-// 格式化日期时间
-const formatDateTime = (dateTime: string) => {
-  if (!dateTime) return "";
-  const date = new Date(dateTime);
-  return date.toLocaleString("zh-CN");
-};
-
-// 初始化加载数据
 onMounted(() => {
   fetchLotteryResults();
 });
 </script>
 
-<style scoped>
-.lottery-container {
-  height: 100%;
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">开奖结果</h1>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body">
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="tableData.length === 0" />
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #303133;
-}
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="cursor-pointer" @click="toggleSort('id')">ID</th>
+                <th class="cursor-pointer" @click="toggleSort('code')">期号</th>
+                <th class="cursor-pointer" @click="toggleSort('name')">
+                  彩票名称
+                </th>
+                <th>蓝球号码</th>
+                <th>红球号码</th>
+                <th class="cursor-pointer" @click="toggleSort('date')">
+                  开奖日期
+                </th>
+                <th class="cursor-pointer" @click="toggleSort('creationTime')">
+                  创建时间
+                </th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id">
+                <td>{{ row.id }}</td>
+                <td class="font-medium">{{ row.code }}</td>
+                <td>{{ row.name }}</td>
+                <td class="font-semibold text-sky-600">{{ row.blue || "-" }}</td>
+                <td class="font-semibold text-rose-600">{{ row.red }}</td>
+                <td class="whitespace-nowrap">{{ row.date }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-500">
+                  {{ formatDateTime(row.creationTime) }}
+                </td>
+                <td class="text-right">
+                  <button
+                    v-permission="['DFApp.Lottery.Delete']"
+                    type="button"
+                    class="btn-link-danger"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-.table-container {
-  width: 100%;
-  overflow-x: auto;
-}
-
-.pagination-container {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
-}
-
-.red-number {
-  font-weight: bold;
-  color: #f56c6c;
-}
-
-.blue-number {
-  font-weight: bold;
-  color: #409eff;
-}
-</style>
+        <AppPagination
+          v-model:page="currentPage"
+          v-model:page-size="pageSize"
+          :total="totalCount"
+          @change="fetchLotteryResults"
+        />
+      </template>
+    </div>
+  </div>
+</template>

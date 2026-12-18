@@ -1,38 +1,23 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules
-} from "element-plus";
-import { Search } from "@element-plus/icons-vue";
 import { permissionApi, type PermissionGroupDto } from "@/api/permission";
-import {
-  roleApi,
-  type RoleDto,
-  type CreateRoleDto,
-  type UpdateRoleDto
-} from "@/api/role";
+import { roleApi, type RoleDto, type CreateRoleDto } from "@/api/role";
 import {
   identityUserApi,
   type IdentityUserDto,
-  type CreateIdentityUserDto,
-  type UpdateIdentityUserDto
+  type CreateIdentityUserDto
 } from "@/api/identity-user";
+import AppModal from "@/components/ui/AppModal.vue";
+import AppBadge from "@/components/ui/AppBadge.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
+import { confirmDialog } from "@/utils/confirm";
 
-defineOptions({
-  name: "PermissionManagement"
-});
-
-const activeTab = ref("role");
+const activeTab = ref<"role" | "user">("role");
 const loading = ref(false);
 const saving = ref(false);
 
-// 角色列表
 const roles = ref<RoleDto[]>([]);
-
-// 用户列表
 const users = ref<IdentityUserDto[]>([]);
 
 // 权限对话框
@@ -46,27 +31,21 @@ const permissionData = ref<{
   entityDisplayName: string;
   groups: PermissionGroupDto[];
 } | null>(null);
+const activeGroupTab = ref("");
 const searchText = ref("");
 
 // 角色编辑对话框
 const roleDialogVisible = ref(false);
-const roleFormRef = ref<FormInstance>();
 const isEditingRole = ref(false);
-const currentRole = ref<RoleDto | null>(null);
 const roleForm = ref<CreateRoleDto & { id?: string }>({
   name: "",
   isDefault: false,
   isPublic: false
 });
-const roleFormRules: FormRules = {
-  name: [{ required: true, message: "请输入角色名称", trigger: "blur" }]
-};
 
 // 用户编辑对话框
 const userDialogVisible = ref(false);
-const userFormRef = ref<FormInstance>();
 const isEditingUser = ref(false);
-const currentUser = ref<IdentityUserDto | null>(null);
 const userForm = ref<
   CreateIdentityUserDto & { id?: string; confirmPassword?: string }
 >({
@@ -80,77 +59,37 @@ const userForm = ref<
   roleNames: [],
   isActive: true
 });
-const userFormRules: FormRules = {
-  userName: [{ required: true, message: "请输入用户名", trigger: "blur" }],
-  email: [
-    { required: true, message: "请输入邮箱地址", trigger: "blur" },
-    { type: "email", message: "请输入正确的邮箱地址", trigger: "blur" }
-  ],
-  password: [
-    { required: true, message: "请输入密码", trigger: "blur" },
-    { min: 6, message: "密码长度至少6位", trigger: "blur" }
-  ],
-  confirmPassword: [
-    { required: true, message: "请确认密码", trigger: "blur" },
-    {
-      validator: (rule, value, callback) => {
-        if (value !== userForm.value.password) {
-          callback(new Error("两次输入的密码不一致"));
-        } else {
-          callback();
-        }
-      },
-      trigger: "blur"
-    }
-  ]
-};
 
-// 获取角色列表
 async function fetchRoles() {
+  loading.value = true;
   try {
-    loading.value = true;
-    const data = await roleApi.getAllRoles();
-    roles.value = data;
+    roles.value = (await roleApi.getAllRoles()) || [];
   } catch (error) {
-    console.error("Failed to fetch roles:", error);
-    ElMessage.error("获取角色列表失败");
+    toast.error(extractErrorMessage(error, "获取角色列表失败"));
   } finally {
     loading.value = false;
   }
 }
 
-// 获取用户列表
 async function fetchUsers() {
+  loading.value = true;
   try {
-    loading.value = true;
-    const data = await identityUserApi.getAllUsers();
-    users.value = data;
+    users.value = (await identityUserApi.getAllUsers()) || [];
   } catch (error) {
-    console.error("Failed to fetch users:", error);
-    ElMessage.error("获取用户列表失败");
+    toast.error(extractErrorMessage(error, "获取用户列表失败"));
   } finally {
     loading.value = false;
   }
 }
 
-// ===== 角色管理 =====
-
-// 打开新增角色对话框
 function openCreateRoleDialog() {
   isEditingRole.value = false;
-  currentRole.value = null;
-  roleForm.value = {
-    name: "",
-    isDefault: false,
-    isPublic: false
-  };
+  roleForm.value = { name: "", isDefault: false, isPublic: false };
   roleDialogVisible.value = true;
 }
 
-// 打开编辑角色对话框
 function openEditRoleDialog(role: RoleDto) {
   isEditingRole.value = true;
-  currentRole.value = role;
   roleForm.value = {
     id: role.id,
     name: role.name,
@@ -160,71 +99,58 @@ function openEditRoleDialog(role: RoleDto) {
   roleDialogVisible.value = true;
 }
 
-// 保存角色
 async function saveRole() {
-  if (!roleFormRef.value) return;
-
+  if (!roleForm.value.name.trim()) {
+    toast.warning("请输入角色名称");
+    return;
+  }
   try {
-    await roleFormRef.value.validate();
-
     if (isEditingRole.value && roleForm.value.id) {
-      // 编辑模式
       await roleApi.updateRole(roleForm.value.id, {
         name: roleForm.value.name,
         isDefault: roleForm.value.isDefault,
         isPublic: roleForm.value.isPublic
       });
-      ElMessage.success("角色更新成功");
+      toast.success("角色更新成功");
     } else {
-      // 新增模式
       await roleApi.createRole({
         name: roleForm.value.name,
         isDefault: roleForm.value.isDefault,
         isPublic: roleForm.value.isPublic
       });
-      ElMessage.success("角色创建成功");
+      toast.success("角色创建成功");
     }
-
     roleDialogVisible.value = false;
     fetchRoles();
   } catch (error) {
-    if (error !== false) {
-      console.error("Failed to save role:", error);
-      ElMessage.error(isEditingRole.value ? "更新角色失败" : "创建角色失败");
-    }
+    toast.error(
+      extractErrorMessage(
+        error,
+        isEditingRole.value ? "更新角色失败" : "创建角色失败"
+      )
+    );
   }
 }
 
-// 删除角色
 async function deleteRole(role: RoleDto) {
-  try {
-    await ElMessageBox.confirm(
-      `确定要删除角色 "${role.name}" 吗？`,
-      "确认删除",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: `确定要删除角色 “${role.name}” 吗？`,
+    danger: true
+  });
+  if (!ok) return;
 
+  try {
     await roleApi.deleteRole(role.id);
-    ElMessage.success("角色删除成功");
+    toast.success("角色删除成功");
     fetchRoles();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("Failed to delete role:", error);
-      ElMessage.error("删除角色失败");
-    }
+    toast.error(extractErrorMessage(error, "删除角色失败"));
   }
 }
 
-// ===== 用户管理 =====
-
-// 打开新增用户对话框
 function openCreateUserDialog() {
   isEditingUser.value = false;
-  currentUser.value = null;
   userForm.value = {
     userName: "",
     name: "",
@@ -236,14 +162,11 @@ function openCreateUserDialog() {
     roleNames: [],
     isActive: true
   };
-  userFormRef.value?.resetFields();
   userDialogVisible.value = true;
 }
 
-// 打开编辑用户对话框
 function openEditUserDialog(user: IdentityUserDto) {
   isEditingUser.value = true;
-  currentUser.value = user;
   userForm.value = {
     id: user.id,
     userName: user.userName,
@@ -251,21 +174,30 @@ function openEditUserDialog(user: IdentityUserDto) {
     surname: user.surname,
     email: user.email,
     phoneNumber: user.phoneNumber,
-    roleNames: user.roleNames || [],
+    roleNames: [...(user.roleNames || [])],
     isActive: user.isActive
   };
   userDialogVisible.value = true;
 }
 
-// 保存用户
 async function saveUser() {
-  if (!userFormRef.value) return;
+  if (!userForm.value.userName?.trim() || !userForm.value.email?.trim()) {
+    toast.warning("请填写用户名和邮箱");
+    return;
+  }
+  if (!isEditingUser.value) {
+    if (!userForm.value.password || userForm.value.password.length < 6) {
+      toast.warning("密码长度至少 6 位");
+      return;
+    }
+    if (userForm.value.password !== userForm.value.confirmPassword) {
+      toast.warning("两次输入的密码不一致");
+      return;
+    }
+  }
 
   try {
-    await userFormRef.value.validate();
-
     if (isEditingUser.value && userForm.value.id) {
-      // 编辑模式
       await identityUserApi.updateUser(userForm.value.id, {
         userName: userForm.value.userName,
         name: userForm.value.name,
@@ -275,9 +207,8 @@ async function saveUser() {
         roleNames: userForm.value.roleNames,
         isActive: userForm.value.isActive
       });
-      ElMessage.success("用户更新成功");
+      toast.success("用户更新成功");
     } else {
-      // 新增模式
       await identityUserApi.createUser({
         userName: userForm.value.userName,
         name: userForm.value.name,
@@ -288,71 +219,57 @@ async function saveUser() {
         roleNames: userForm.value.roleNames,
         isActive: userForm.value.isActive
       });
-      ElMessage.success("用户创建成功");
+      toast.success("用户创建成功");
     }
-
     userDialogVisible.value = false;
     fetchUsers();
   } catch (error) {
-    if (error !== false) {
-      console.error("Failed to save user:", error);
-      ElMessage.error(isEditingUser.value ? "更新用户失败" : "创建用户失败");
-    }
+    toast.error(
+      extractErrorMessage(
+        error,
+        isEditingUser.value ? "更新用户失败" : "创建用户失败"
+      )
+    );
   }
 }
 
-// 删除用户
 async function deleteUser(user: IdentityUserDto) {
-  try {
-    await ElMessageBox.confirm(
-      `确定要删除用户 "${user.userName}" 吗？`,
-      "确认删除",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    );
+  const ok = await confirmDialog({
+    title: "确认删除",
+    message: `确定要删除用户 “${user.userName}” 吗？`,
+    danger: true
+  });
+  if (!ok) return;
 
+  try {
     await identityUserApi.deleteUser(user.id);
-    ElMessage.success("用户删除成功");
+    toast.success("用户删除成功");
     fetchUsers();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("Failed to delete user:", error);
-      ElMessage.error("删除用户失败");
-    }
+    toast.error(extractErrorMessage(error, "删除用户失败"));
   }
 }
 
-// ===== 权限管理 =====
-
-// 打开权限对话框
 async function openPermissionDialog(provider: {
   name: string;
   displayName: string;
   type: "Role" | "User";
 }) {
+  loading.value = true;
   try {
-    loading.value = true;
     currentProvider.value = provider;
     searchText.value = "";
-
-    const data = await permissionApi.getPermissions(
-      provider.type,
-      provider.name
-    );
+    const data = await permissionApi.getPermissions(provider.type, provider.name);
     permissionData.value = data;
+    activeGroupTab.value = data.groups?.[0]?.name || "";
     permissionDialogVisible.value = true;
   } catch (error) {
-    console.error("Failed to fetch permissions:", error);
-    ElMessage.error("获取权限列表失败");
+    toast.error(extractErrorMessage(error, "获取权限列表失败"));
   } finally {
     loading.value = false;
   }
 }
 
-// 关闭权限对话框
 function closePermissionDialog() {
   permissionDialogVisible.value = false;
   currentProvider.value = null;
@@ -360,20 +277,16 @@ function closePermissionDialog() {
   searchText.value = "";
 }
 
-// 保存权限
 async function savePermissions() {
   if (!permissionData.value || !currentProvider.value) return;
+  const ok = await confirmDialog({
+    title: "确认",
+    message: "确定要保存权限更改吗？"
+  });
+  if (!ok) return;
 
+  saving.value = true;
   try {
-    await ElMessageBox.confirm("确定要保存权限更改吗？", "确认", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-
-    saving.value = true;
-
-    // 收集所有权限
     const permissions: { name: string; isGranted: boolean }[] = [];
     permissionData.value.groups.forEach(group => {
       group.permissions.forEach(permission => {
@@ -384,7 +297,6 @@ async function savePermissions() {
       });
     });
 
-    // 根据提供者类型调用不同的更新方法
     if (currentProvider.value.type === "Role") {
       await permissionApi.updateRolePermissions(
         currentProvider.value.name,
@@ -396,42 +308,25 @@ async function savePermissions() {
         permissions
       );
     }
-
-    ElMessage.success("权限保存成功");
+    toast.success("权限保存成功");
     closePermissionDialog();
   } catch (error) {
-    if (error !== "cancel") {
-      console.error("Failed to save permissions:", error);
-      ElMessage.error("保存权限失败");
-    }
+    toast.error(extractErrorMessage(error, "保存权限失败"));
   } finally {
     saving.value = false;
   }
 }
 
-// 切换权限状态
-function togglePermission(
-  group: PermissionGroupDto,
-  permissionName: string,
-  granted: boolean
-) {
-  const permission = group.permissions.find(p => p.name === permissionName);
-  if (permission && !isPermissionDisabled(permission)) {
-    permission.isGranted = granted;
-
-    // 如果是启用权限，需要启用所有父权限
-    if (granted && permission.parentName) {
-      enableParentPermission(group, permission.parentName);
-    }
-
-    // 如果是禁用权限，需要禁用所有子权限
-    if (!granted) {
-      disableChildPermissions(group, permissionName);
-    }
+function isPermissionDisabled(permission: any): boolean {
+  if (!permission.isGranted) return false;
+  if (!permission.grantedProviders || permission.grantedProviders.length === 0) {
+    return false;
   }
+  return permission.grantedProviders.every(
+    (p: any) => p.providerName !== currentProvider.value?.type
+  );
 }
 
-// 启用父权限
 function enableParentPermission(group: PermissionGroupDto, parentName: string) {
   const parent = group.permissions.find(p => p.name === parentName);
   if (parent) {
@@ -442,7 +337,6 @@ function enableParentPermission(group: PermissionGroupDto, parentName: string) {
   }
 }
 
-// 禁用子权限
 function disableChildPermissions(
   group: PermissionGroupDto,
   parentName: string
@@ -455,7 +349,23 @@ function disableChildPermissions(
   });
 }
 
-// 全选/取消全选某个分组
+function togglePermission(
+  group: PermissionGroupDto,
+  permissionName: string,
+  granted: boolean
+) {
+  const permission = group.permissions.find(p => p.name === permissionName);
+  if (permission && !isPermissionDisabled(permission)) {
+    permission.isGranted = granted;
+    if (granted && permission.parentName) {
+      enableParentPermission(group, permission.parentName);
+    }
+    if (!granted) {
+      disableChildPermissions(group, permissionName);
+    }
+  }
+}
+
 function toggleGroup(group: PermissionGroupDto, granted: boolean) {
   group.permissions.forEach(permission => {
     if (!isPermissionDisabled(permission)) {
@@ -464,49 +374,39 @@ function toggleGroup(group: PermissionGroupDto, granted: boolean) {
   });
 }
 
-// 全选/取消全选所有权限
 function toggleAllPermissions(granted: boolean) {
   if (!permissionData.value) return;
-  permissionData.value.groups.forEach(group => {
-    toggleGroup(group, granted);
-  });
+  permissionData.value.groups.forEach(group => toggleGroup(group, granted));
 }
 
-// 计算每个分组的已选权限数
 function getGroupGrantedCount(group: PermissionGroupDto): number {
   return group.permissions.filter(p => p.isGranted).length;
 }
 
-// 计算所有已选权限数
 function getTotalGrantedCount(): number {
   if (!permissionData.value) return 0;
   return permissionData.value.groups.reduce(
-    (sum, group) => sum + getGroupGrantedCount(group),
+    (sum, g) => sum + getGroupGrantedCount(g),
     0
   );
 }
 
-// 检查分组是否全部选中
+function getAllPermissionsCount(): number {
+  if (!permissionData.value) return 0;
+  return permissionData.value.groups.reduce(
+    (sum, g) => sum + g.permissions.length,
+    0
+  );
+}
+
 function isGroupAllGranted(group: PermissionGroupDto): boolean {
   return group.permissions.every(p => p.isGranted);
 }
 
-// 检查分组是否部分选中
-function isGroupIndeterminate(group: PermissionGroupDto): boolean {
-  const grantedCount = getGroupGrantedCount(group);
-  return grantedCount > 0 && grantedCount < group.permissions.length;
-}
-
-// 过滤权限
 const filteredGroups = computed(() => {
   if (!permissionData.value) return [];
-
   const search = searchText.value.toLowerCase().trim();
-
-  if (!search) {
-    return permissionData.value.groups;
-  }
-
+  if (!search) return permissionData.value.groups;
   return permissionData.value.groups.map(group => ({
     ...group,
     permissions: group.permissions.filter(
@@ -517,56 +417,32 @@ const filteredGroups = computed(() => {
   }));
 });
 
-// 检查权限是否被禁用
-function isPermissionDisabled(permission: any): boolean {
-  // 如果权限未被授予，则不禁用
-  if (!permission.isGranted) {
-    return false;
-  }
-  // 如果没有授予者信息，则不禁用
-  if (
-    !permission.grantedProviders ||
-    permission.grantedProviders.length === 0
-  ) {
-    return false;
-  }
-  // 如果所有授予者都不是当前provider，则禁用（表示该权限是通过其他provider授予的，如通过角色授予给用户）
-  return permission.grantedProviders.every(
-    (p: any) => p.providerName !== currentProvider.value?.type
-  );
-}
+const currentGroup = computed(
+  () =>
+    filteredGroups.value.find(g => g.name === activeGroupTab.value) ||
+    filteredGroups.value[0]
+);
 
-// 获取权限显示名称（包含授予者信息）
 function getPermissionDisplayName(permission: any): string {
-  if (!isPermissionDisabled(permission)) {
-    return permission.displayName;
-  }
-
-  // 获取非当前provider的授予者
+  if (!isPermissionDisabled(permission)) return permission.displayName;
   const otherProviders = (permission.grantedProviders || [])
     .filter((p: any) => p.providerName !== currentProvider.value?.type)
     .map((p: any) => {
-      // 将provider名称转换为更友好的显示
       if (p.providerName === "Role") return `角色: ${p.providerKey}`;
-      if (p.providerName === "User") return `用户`;
+      if (p.providerName === "User") return "用户";
       return p.providerName;
     });
-
-  if (otherProviders.length > 0) {
-    return `${permission.displayName} (通过 ${otherProviders.join(", ")} 授予)`;
-  }
-
-  return permission.displayName;
+  return otherProviders.length > 0
+    ? `${permission.displayName} (通过 ${otherProviders.join(", ")} 授予)`
+    : permission.displayName;
 }
 
-// 计算权限的深度（用于缩进显示）
 function getPermissionDepth(
   group: PermissionGroupDto,
   permissionName: string
 ): number {
   const permission = group.permissions.find(p => p.name === permissionName);
   if (!permission) return 0;
-
   let depth = 0;
   let current = permission;
   while (current.parentName) {
@@ -578,15 +454,6 @@ function getPermissionDepth(
   return depth;
 }
 
-// 获取所有权限的总数
-function getAllPermissionsCount(): number {
-  if (!permissionData.value) return 0;
-  return permissionData.value.groups.reduce(
-    (sum, group) => sum + group.permissions.length,
-    0
-  );
-}
-
 onMounted(() => {
   fetchRoles();
   fetchUsers();
@@ -594,437 +461,485 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="permission-management">
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>权限管理</span>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">权限管理</h1>
+      <div class="inline-flex rounded-lg border border-slate-200 p-0.5">
+        <button
+          type="button"
+          :class="[
+            'rounded-md px-3 py-1 text-xs font-medium',
+            activeTab === 'role'
+              ? 'bg-emerald-600 text-white'
+              : 'text-slate-600'
+          ]"
+          @click="activeTab = 'role'"
+        >
+          角色管理
+        </button>
+        <button
+          type="button"
+          :class="[
+            'rounded-md px-3 py-1 text-xs font-medium',
+            activeTab === 'user'
+              ? 'bg-emerald-600 text-white'
+              : 'text-slate-600'
+          ]"
+          @click="activeTab = 'user'"
+        >
+          用户管理
+        </button>
+      </div>
+    </div>
+
+    <div class="card-body space-y-4">
+      <AppLoading v-if="loading && roles.length === 0 && users.length === 0" />
+
+      <template v-else-if="activeTab === 'role'">
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="openCreateRoleDialog"
+          >
+            新增角色
+          </button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>角色名称</th>
+                <th>是否默认</th>
+                <th>是否公开</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in roles" :key="row.id">
+                <td class="font-medium">{{ row.name }}</td>
+                <td>
+                  <AppBadge :variant="row.isDefault ? 'success' : 'neutral'">
+                    {{ row.isDefault ? "是" : "否" }}
+                  </AppBadge>
+                </td>
+                <td>
+                  <AppBadge :variant="row.isPublic ? 'success' : 'neutral'">
+                    {{ row.isPublic ? "是" : "否" }}
+                  </AppBadge>
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="
+                      openPermissionDialog({
+                        name: row.name,
+                        displayName: row.name,
+                        type: 'Role'
+                      })
+                    "
+                  >
+                    管理权限
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link ml-2"
+                    @click="openEditRoleDialog(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-2"
+                    @click="deleteRole(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </template>
 
-      <el-tabs v-model="activeTab" class="permission-tabs">
-        <!-- 角色权限管理 -->
-        <el-tab-pane label="角色管理" name="role">
-          <div class="tab-header">
-            <el-button type="primary" @click="openCreateRoleDialog">
-              新增角色
-            </el-button>
-          </div>
+      <template v-else>
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="openCreateUserDialog"
+          >
+            新增用户
+          </button>
+        </div>
 
-          <el-table v-loading="loading" :data="roles" style="width: 100%">
-            <el-table-column prop="name" label="角色名称" />
-            <el-table-column label="是否默认" width="100" align="center">
-              <template #default="{ row }">
-                <el-tag :type="row.isDefault ? 'success' : 'info'" size="small">
-                  {{ row.isDefault ? "是" : "否" }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="是否公开" width="100" align="center">
-              <template #default="{ row }">
-                <el-tag :type="row.isPublic ? 'success' : 'info'" size="small">
-                  {{ row.isPublic ? "是" : "否" }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="300" align="center">
-              <template #default="{ row }">
-                <el-button
-                  type="primary"
-                  size="small"
-                  @click="
-                    openPermissionDialog({
-                      name: row.name,
-                      displayName: row.name,
-                      type: 'Role'
-                    })
-                  "
-                >
-                  管理权限
-                </el-button>
-                <el-button
-                  type="warning"
-                  size="small"
-                  @click="openEditRoleDialog(row)"
-                >
-                  编辑
-                </el-button>
-                <el-button type="danger" size="small" @click="deleteRole(row)">
-                  删除
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>用户名</th>
+                <th>姓名</th>
+                <th>邮箱</th>
+                <th>角色</th>
+                <th>状态</th>
+                <th class="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in users" :key="row.id">
+                <td class="font-medium">{{ row.userName }}</td>
+                <td>
+                  {{
+                    row.name || row.surname
+                      ? `${row.name || ""} ${row.surname || ""}`.trim()
+                      : "-"
+                  }}
+                </td>
+                <td>{{ row.email }}</td>
+                <td>
+                  <div class="flex flex-wrap gap-1">
+                    <AppBadge
+                      v-for="roleName in row.roleNames || []"
+                      :key="roleName"
+                      variant="primary"
+                    >
+                      {{ roleName }}
+                    </AppBadge>
+                    <span
+                      v-if="!row.roleNames || row.roleNames.length === 0"
+                      class="text-slate-400"
+                      >-</span
+                    >
+                  </div>
+                </td>
+                <td>
+                  <AppBadge :variant="row.isActive ? 'success' : 'danger'">
+                    {{ row.isActive ? "激活" : "禁用" }}
+                  </AppBadge>
+                </td>
+                <td class="whitespace-nowrap text-right">
+                  <button
+                    type="button"
+                    class="btn-link"
+                    @click="
+                      openPermissionDialog({
+                        name: row.id,
+                        displayName: row.userName,
+                        type: 'User'
+                      })
+                    "
+                  >
+                    管理权限
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link ml-2"
+                    @click="openEditUserDialog(row)"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-link-danger ml-2"
+                    @click="deleteUser(row)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </div>
 
-        <!-- 用户权限管理 -->
-        <el-tab-pane label="用户管理" name="user">
-          <div class="tab-header">
-            <el-button type="primary" @click="openCreateUserDialog">
-              新增用户
-            </el-button>
-          </div>
-
-          <el-table v-loading="loading" :data="users" style="width: 100%">
-            <el-table-column prop="userName" label="用户名" />
-            <el-table-column label="姓名" width="200">
-              <template #default="{ row }">
-                {{
-                  row.name || row.surname
-                    ? `${row.name || ""} ${row.surname || ""}`.trim()
-                    : "-"
-                }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="email" label="邮箱" />
-            <el-table-column label="角色" width="200">
-              <template #default="{ row }">
-                <el-tag
-                  v-for="roleName in row.roleNames || []"
-                  :key="roleName"
-                  type="primary"
-                  size="small"
-                  style="margin-right: 5px"
-                >
-                  {{ roleName }}
-                </el-tag>
-                <span v-if="!row.roleNames || row.roleNames.length === 0"
-                  >-</span
-                >
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="100">
-              <template #default="{ row }">
-                <el-tag :type="row.isActive ? 'success' : 'danger'">
-                  {{ row.isActive ? "激活" : "禁用" }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="350" align="center">
-              <template #default="{ row }">
-                <el-button
-                  type="primary"
-                  size="small"
-                  @click="
-                    openPermissionDialog({
-                      name: row.id,
-                      displayName: row.userName,
-                      type: 'User'
-                    })
-                  "
-                >
-                  管理权限
-                </el-button>
-                <el-button
-                  type="warning"
-                  size="small"
-                  @click="openEditUserDialog(row)"
-                >
-                  编辑
-                </el-button>
-                <el-button type="danger" size="small" @click="deleteUser(row)">
-                  删除
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
-      </el-tabs>
-    </el-card>
-
-    <!-- 角色编辑对话框 -->
-    <el-dialog
+    <AppModal
       v-model="roleDialogVisible"
       :title="isEditingRole ? '编辑角色' : '新增角色'"
-      width="500px"
-      :close-on-click-modal="false"
+      width="sm"
     >
-      <el-form
-        ref="roleFormRef"
-        :model="roleForm"
-        :rules="roleFormRules"
-        label-width="100px"
-      >
-        <el-form-item label="角色名称" prop="name">
-          <el-input v-model="roleForm.name" placeholder="请输入角色名称" />
-        </el-form-item>
-        <el-form-item label="是否默认">
-          <el-switch v-model="roleForm.isDefault" />
-        </el-form-item>
-        <el-form-item label="是否公开">
-          <el-switch v-model="roleForm.isPublic" />
-        </el-form-item>
-      </el-form>
-
+      <div class="space-y-4">
+        <div>
+          <label class="label">角色名称 *</label>
+          <input
+            v-model="roleForm.name"
+            type="text"
+            placeholder="请输入角色名称"
+            class="input"
+          />
+        </div>
+        <div class="flex gap-6 text-sm">
+          <label class="inline-flex items-center gap-2">
+            <input
+              v-model="roleForm.isDefault"
+              type="checkbox"
+              class="h-4 w-4 accent-emerald-600"
+            />
+            是否默认
+          </label>
+          <label class="inline-flex items-center gap-2">
+            <input
+              v-model="roleForm.isPublic"
+              type="checkbox"
+              class="h-4 w-4 accent-emerald-600"
+            />
+            是否公开
+          </label>
+        </div>
+      </div>
       <template #footer>
-        <el-button @click="roleDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveRole">保存</el-button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="roleDialogVisible = false"
+        >
+          取消
+        </button>
+        <button type="button" class="btn btn-primary" @click="saveRole">
+          保存
+        </button>
       </template>
-    </el-dialog>
+    </AppModal>
 
-    <!-- 用户编辑对话框 -->
-    <el-dialog
+    <AppModal
       v-model="userDialogVisible"
       :title="isEditingUser ? '编辑用户' : '新增用户'"
-      width="600px"
-      :close-on-click-modal="false"
     >
-      <el-form
-        ref="userFormRef"
-        :model="userForm"
-        :rules="userFormRules"
-        label-width="100px"
-      >
-        <el-form-item label="用户名" prop="userName">
-          <el-input v-model="userForm.userName" placeholder="请输入用户名" />
-        </el-form-item>
-        <el-form-item label="姓名" prop="name">
-          <el-input v-model="userForm.name" placeholder="请输入姓名" />
-        </el-form-item>
-        <el-form-item label="姓氏" prop="surname">
-          <el-input v-model="userForm.surname" placeholder="请输入姓氏" />
-        </el-form-item>
-        <el-form-item label="邮箱地址" prop="email" required>
-          <el-input v-model="userForm.email" placeholder="请输入邮箱地址" />
-        </el-form-item>
-        <el-form-item label="手机号" prop="phoneNumber">
-          <el-input v-model="userForm.phoneNumber" placeholder="请输入手机号" />
-        </el-form-item>
-        <el-form-item v-if="!isEditingUser" label="密码" prop="password">
-          <el-input
-            v-model="userForm.password"
-            type="password"
-            placeholder="请输入密码"
-            show-password
+      <div class="space-y-4">
+        <div>
+          <label class="label">用户名 *</label>
+          <input
+            v-model="userForm.userName"
+            type="text"
+            placeholder="请输入用户名"
+            class="input"
           />
-        </el-form-item>
-        <el-form-item
-          v-if="!isEditingUser"
-          label="确认密码"
-          prop="confirmPassword"
-        >
-          <el-input
-            v-model="userForm.confirmPassword"
-            type="password"
-            placeholder="请再次输入密码"
-            show-password
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label">姓名</label>
+            <input
+              v-model="userForm.name"
+              type="text"
+              placeholder="请输入姓名"
+              class="input"
+            />
+          </div>
+          <div>
+            <label class="label">姓氏</label>
+            <input
+              v-model="userForm.surname"
+              type="text"
+              placeholder="请输入姓氏"
+              class="input"
+            />
+          </div>
+        </div>
+        <div>
+          <label class="label">邮箱地址 *</label>
+          <input
+            v-model="userForm.email"
+            type="email"
+            placeholder="请输入邮箱地址"
+            class="input"
           />
-        </el-form-item>
-        <el-form-item label="角色" prop="roleNames">
-          <el-select
-            v-model="userForm.roleNames"
-            multiple
-            placeholder="请选择角色"
-            style="width: 100%"
-          >
-            <el-option
+        </div>
+        <div>
+          <label class="label">手机号</label>
+          <input
+            v-model="userForm.phoneNumber"
+            type="text"
+            placeholder="请输入手机号"
+            class="input"
+          />
+        </div>
+        <template v-if="!isEditingUser">
+          <div>
+            <label class="label">密码 *</label>
+            <input
+              v-model="userForm.password"
+              type="password"
+              placeholder="请输入密码"
+              class="input"
+            />
+          </div>
+          <div>
+            <label class="label">确认密码 *</label>
+            <input
+              v-model="userForm.confirmPassword"
+              type="password"
+              placeholder="请再次输入密码"
+              class="input"
+            />
+          </div>
+        </template>
+        <div>
+          <label class="label">角色</label>
+          <div class="flex flex-wrap gap-3 pt-1 text-sm">
+            <label
               v-for="role in roles"
               :key="role.name"
-              :label="role.name"
-              :value="role.name"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-switch v-model="userForm.isActive" />
-        </el-form-item>
-      </el-form>
-
+              class="inline-flex items-center gap-1.5"
+            >
+              <input
+                v-model="userForm.roleNames"
+                type="checkbox"
+                :value="role.name"
+                class="h-4 w-4 accent-emerald-600"
+              />
+              {{ role.name }}
+            </label>
+          </div>
+        </div>
+        <label class="inline-flex items-center gap-2 text-sm">
+          <input
+            v-model="userForm.isActive"
+            type="checkbox"
+            class="h-4 w-4 accent-emerald-600"
+          />
+          账号激活
+        </label>
+      </div>
       <template #footer>
-        <el-button @click="userDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveUser">保存</el-button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="userDialogVisible = false"
+        >
+          取消
+        </button>
+        <button type="button" class="btn btn-primary" @click="saveUser">
+          保存
+        </button>
       </template>
-    </el-dialog>
+    </AppModal>
 
-    <!-- 权限编辑对话框 -->
-    <el-dialog
+    <AppModal
       v-model="permissionDialogVisible"
       :title="`权限管理 - ${currentProvider?.displayName || ''}`"
-      width="80%"
-      :close-on-click-modal="false"
-      destroy-on-close
+      width="2xl"
     >
-      <div v-if="permissionData" class="permission-dialog">
-        <!-- 搜索和全选 -->
-        <div class="permission-toolbar">
-          <el-input
+      <div v-if="permissionData" class="space-y-4">
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3"
+        >
+          <input
             v-model="searchText"
+            type="text"
             placeholder="搜索权限..."
-            clearable
-            style="width: 300px"
-          >
-            <template #prefix>
-              <el-icon><Search /></el-icon>
-            </template>
-          </el-input>
-
-          <div class="select-all-actions">
-            <el-checkbox
-              :model-value="
+            class="input max-w-xs"
+          />
+          <label class="inline-flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              class="h-4 w-4 accent-emerald-600"
+              :checked="
                 getTotalGrantedCount() > 0 &&
                 getTotalGrantedCount() === getAllPermissionsCount()
               "
-              :indeterminate="
-                getTotalGrantedCount() > 0 &&
-                getTotalGrantedCount() < getAllPermissionsCount()
+              @change="
+                toggleAllPermissions(
+                  ($event.target as HTMLInputElement).checked
+                )
               "
-              @change="toggleAllPermissions($event as boolean)"
-            >
-              全选所有权限
-            </el-checkbox>
-          </div>
+            />
+            全选所有权限（已选 {{ getTotalGrantedCount() }}）
+          </label>
         </div>
 
-        <!-- 权限分组 -->
-        <el-tabs type="border-card" class="permission-groups-tabs">
-          <el-tab-pane
+        <div class="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+          <button
             v-for="group in filteredGroups"
             :key="group.name"
-            :label="`${group.displayName} (${getGroupGrantedCount(group)})`"
+            type="button"
+            :class="[
+              'shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium',
+              (currentGroup?.name || '') === group.name
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            ]"
+            @click="activeGroupTab = group.name"
           >
-            <div class="permission-group-content">
-              <div class="group-header">
-                <el-checkbox
-                  :model-value="isGroupAllGranted(group)"
-                  :indeterminate="isGroupIndeterminate(group)"
-                  @change="toggleGroup(group, $event as boolean)"
-                >
-                  全选本分组
-                </el-checkbox>
-              </div>
+            {{ group.displayName }} ({{ getGroupGrantedCount(group) }})
+          </button>
+        </div>
 
-              <el-divider />
-
-              <div class="permissions-list">
-                <div
-                  v-for="permission in group.permissions"
-                  :key="permission.name"
-                  class="permission-item"
-                  :style="{
-                    marginLeft: `${getPermissionDepth(group, permission.name) * 20}px`
-                  }"
-                >
-                  <el-checkbox
-                    :model-value="permission.isGranted"
-                    :disabled="isPermissionDisabled(permission)"
-                    @change="
-                      togglePermission(
-                        group,
-                        permission.name,
-                        $event as boolean
-                      )
-                    "
-                  >
-                    {{ getPermissionDisplayName(permission) }}
-                  </el-checkbox>
-                </div>
-              </div>
+        <div
+          v-if="currentGroup"
+          class="rounded-xl border border-slate-200 p-4"
+        >
+          <div class="border-b border-slate-100 pb-3">
+            <label class="inline-flex items-center gap-2 text-sm font-semibold">
+              <input
+                type="checkbox"
+                class="h-4 w-4 accent-emerald-600"
+                :checked="isGroupAllGranted(currentGroup)"
+                @change="
+                  toggleGroup(
+                    currentGroup,
+                    ($event.target as HTMLInputElement).checked
+                  )
+                "
+              />
+              全选本分组
+            </label>
+          </div>
+          <div class="mt-2 max-h-96 divide-y divide-slate-100 overflow-y-auto">
+            <div
+              v-for="permission in currentGroup.permissions"
+              :key="permission.name"
+              class="py-2 text-sm"
+              :style="{
+                paddingLeft: `${getPermissionDepth(currentGroup, permission.name) * 20}px`
+              }"
+            >
+              <label
+                :class="[
+                  'inline-flex items-center gap-2',
+                  isPermissionDisabled(permission)
+                    ? 'text-slate-400 italic'
+                    : 'text-slate-800'
+                ]"
+              >
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 accent-emerald-600"
+                  :checked="permission.isGranted"
+                  :disabled="isPermissionDisabled(permission)"
+                  @change="
+                    togglePermission(
+                      currentGroup,
+                      permission.name,
+                      ($event.target as HTMLInputElement).checked
+                    )
+                  "
+                />
+                {{ getPermissionDisplayName(permission) }}
+              </label>
             </div>
-          </el-tab-pane>
-        </el-tabs>
-
-        <!-- 统计信息 -->
-        <div class="permission-summary">
-          <el-tag type="info">
-            已选择 {{ getTotalGrantedCount() }} 个权限
-          </el-tag>
+          </div>
         </div>
       </div>
 
       <template #footer>
-        <el-button @click="closePermissionDialog">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="savePermissions">
-          保存
-        </el-button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="closePermissionDialog"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="saving"
+          @click="savePermissions"
+        >
+          {{ saving ? "保存中..." : "保存" }}
+        </button>
       </template>
-    </el-dialog>
+    </AppModal>
   </div>
 </template>
-
-<style scoped lang="scss">
-.permission-management {
-  padding: 20px;
-
-  .card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-weight: bold;
-  }
-
-  .permission-tabs {
-    margin-top: 20px;
-  }
-
-  .tab-header {
-    display: flex;
-    justify-content: flex-end;
-    margin-bottom: 16px;
-  }
-}
-
-.permission-dialog {
-  .permission-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px;
-    margin-bottom: 20px;
-    background-color: #f5f7fa;
-    border-radius: 4px;
-
-    .select-all-actions {
-      display: flex;
-      gap: 10px;
-    }
-  }
-
-  .permission-groups-tabs {
-    max-height: 600px;
-    overflow-y: auto;
-
-    :deep(.el-tabs__content) {
-      max-height: 550px;
-      overflow-y: auto;
-    }
-  }
-
-  .permission-group-content {
-    .group-header {
-      padding: 10px 0;
-    }
-
-    .permissions-list {
-      max-height: 450px;
-      padding: 10px 0;
-      overflow-y: auto;
-
-      .permission-item {
-        padding: 8px 0;
-        border-bottom: 1px solid #f0f0f0;
-
-        &:last-child {
-          border-bottom: none;
-        }
-
-        // 为禁用的权限（通过角色授予的）添加样式
-        :deep(.el-checkbox.is-disabled) {
-          .el-checkbox__label {
-            font-style: italic;
-            color: #909399;
-          }
-        }
-      }
-    }
-  }
-
-  .permission-summary {
-    display: flex;
-    justify-content: flex-end;
-    padding: 10px;
-    margin-top: 20px;
-    background-color: #f5f7fa;
-    border-radius: 4px;
-  }
-}
-</style>

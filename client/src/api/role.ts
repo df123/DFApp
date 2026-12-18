@@ -1,4 +1,4 @@
-import { http } from "@/utils/http/index";
+import { http } from "@/utils/http";
 
 export interface RoleDto {
   id: string;

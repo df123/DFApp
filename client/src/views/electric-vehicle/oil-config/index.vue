@@ -1,77 +1,9 @@
-<template>
-  <div class="oil-config-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">油车参数配置</span>
-        </div>
-      </template>
-
-      <el-form :model="configForm" label-width="120px" style="max-width: 600px">
-        <el-form-item label="所在省份">
-          <el-select v-model="configForm.province" placeholder="请选择省份">
-            <el-option label="北京" value="北京" />
-            <el-option label="上海" value="上海" />
-            <el-option label="广东" value="广东" />
-            <el-option label="山东" value="山东" />
-            <el-option label="浙江" value="浙江" />
-            <el-option label="江苏" value="江苏" />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="汽油标号">
-          <el-select
-            v-model="configForm.gasolineGrade"
-            placeholder="请选择汽油标号"
-          >
-            <el-option label="92号" :value="92" />
-            <el-option label="95号" :value="95" />
-            <el-option label="98号" :value="98" />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="百公里油耗">
-          <el-input-number
-            v-model="configForm.fuelConsumption"
-            :min="0"
-            :max="50"
-            :precision="1"
-            :step="0.1"
-          />
-          <span style="margin-left: 10px">升</span>
-        </el-form-item>
-
-        <el-form-item label="API Key">
-          <el-input
-            v-model="configForm.apiKey"
-            placeholder="请输入探书API Key"
-            type="password"
-            show-password
-          />
-          <div style="margin-top: 5px; font-size: 12px; color: #909399">
-            获取地址：https://www.tanshuapi.com/
-          </div>
-        </el-form-item>
-
-        <el-form-item>
-          <el-button type="primary" :loading="saving" @click="handleSave">
-            保存配置
-          </el-button>
-          <el-button :loading="refreshing" @click="handleRefreshPrice">
-            刷新油价
-          </el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
-import { ElMessage } from "element-plus";
 import { configurationApi } from "@/api/configuration";
 import { gasolinePriceApi } from "@/api/electric-vehicle";
 import type { GasolineGrade } from "@/types/api";
+import { toast, extractErrorMessage } from "@/utils/toast";
 
 const configForm = ref({
   province: "山东",
@@ -83,7 +15,7 @@ const configForm = ref({
 const saving = ref(false);
 const refreshing = ref(false);
 
-const loadConfig = async () => {
+async function loadConfig() {
   try {
     const result = await configurationApi.getModuleConfigurations(
       "DFApp.ElectricVehicle"
@@ -93,7 +25,8 @@ const loadConfig = async () => {
         configForm.value.province = config.configurationValue;
       } else if (config.configurationName === "OilGasolineGrade") {
         configForm.value.gasolineGrade = parseInt(
-          config.configurationValue
+          config.configurationValue,
+          10
         ) as GasolineGrade;
       } else if (config.configurationName === "OilFuelConsumption") {
         configForm.value.fuelConsumption = parseFloat(
@@ -104,11 +37,11 @@ const loadConfig = async () => {
       }
     });
   } catch (error) {
-    console.error("加载配置失败:", error);
+    toast.error(extractErrorMessage(error, "加载配置失败"));
   }
-};
+}
 
-const handleSave = async () => {
+async function handleSave() {
   saving.value = true;
   try {
     const configs = [
@@ -160,35 +93,102 @@ const handleSave = async () => {
       }
     }
 
-    ElMessage.success("配置保存成功");
+    toast.success("配置保存成功");
   } catch (error) {
-    console.error("保存配置失败:", error);
-    ElMessage.error("保存配置失败");
+    toast.error(extractErrorMessage(error, "保存配置失败"));
   } finally {
     saving.value = false;
   }
-};
+}
 
-const handleRefreshPrice = async () => {
+async function handleRefreshPrice() {
   refreshing.value = true;
   try {
     await gasolinePriceApi.refreshPrices();
-    ElMessage.success("油价刷新成功");
+    toast.success("油价刷新成功");
   } catch (error) {
-    console.error("刷新油价失败:", error);
-    ElMessage.error("刷新油价失败");
+    toast.error(extractErrorMessage(error, "刷新油价失败"));
   } finally {
     refreshing.value = false;
   }
-};
+}
 
 onMounted(() => {
   loadConfig();
 });
 </script>
 
-<style scoped>
-.oil-config-container {
-  padding: 20px;
-}
-</style>
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">油车参数配置</h1>
+    </div>
+
+    <div class="card-body max-w-xl space-y-4">
+      <div>
+        <label class="label">所在省份</label>
+        <select v-model="configForm.province" class="select">
+          <option value="北京">北京</option>
+          <option value="上海">上海</option>
+          <option value="广东">广东</option>
+          <option value="山东">山东</option>
+          <option value="浙江">浙江</option>
+          <option value="江苏">江苏</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="label">汽油标号</label>
+        <select v-model.number="configForm.gasolineGrade" class="select">
+          <option :value="92">92号</option>
+          <option :value="95">95号</option>
+          <option :value="98">98号</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="label">百公里油耗 (升)</label>
+        <input
+          v-model.number="configForm.fuelConsumption"
+          type="number"
+          min="0"
+          max="50"
+          step="0.1"
+          class="input"
+        />
+      </div>
+
+      <div>
+        <label class="label">API Key</label>
+        <input
+          v-model="configForm.apiKey"
+          type="password"
+          placeholder="请输入探书API Key"
+          class="input"
+        />
+        <p class="mt-1 text-xs text-slate-400">
+          获取地址：https://www.tanshuapi.com/
+        </p>
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="saving"
+          @click="handleSave"
+        >
+          {{ saving ? "保存中..." : "保存配置" }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="refreshing"
+          @click="handleRefreshPrice"
+        >
+          {{ refreshing ? "刷新中..." : "刷新油价" }}
+        </button>
+      </div>
+    </div>
+  </div>
+</template>

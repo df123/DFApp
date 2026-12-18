@@ -1,135 +1,26 @@
-<template>
-  <div class="lottery-statistics-item-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">彩票统计项</span>
-        </div>
-      </template>
-
-      <!-- 搜索区域 -->
-      <el-form :model="filter" inline>
-        <el-form-item label="彩票类型">
-          <el-select
-            v-model="filter.lotteryType"
-            placeholder="请选择彩票类型"
-            clearable
-            style="width: 120px"
-          >
-            <el-option value="双色球" label="双色球" />
-            <el-option value="快乐8" label="快乐8" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="购买期号">
-          <el-input
-            v-model="filter.purchasedPeriod"
-            placeholder="请输入购买期号"
-            clearable
-            @keyup.enter="handleFilterChange"
-          />
-        </el-form-item>
-        <el-form-item label="开奖期号">
-          <el-input
-            v-model="filter.winningPeriod"
-            placeholder="请输入开奖期号"
-            clearable
-            @keyup.enter="handleFilterChange"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleFilterChange">
-            <el-icon><Search /></el-icon>
-            搜索
-          </el-button>
-          <el-button @click="handleReset">
-            <el-icon><Refresh /></el-icon>
-            重置
-          </el-button>
-        </el-form-item>
-      </el-form>
-
-      <!-- 数据表格 -->
-      <pure-table
-        ref="tableRef"
-        :loading="loading"
-        :data="dataSource"
-        :columns="columns"
-        :pagination="pagination"
-        @page-size-change="handleSizeChange"
-        @page-current-change="handleCurrentChange"
-      />
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, onMounted } from "vue";
-import { Search, Refresh } from "@element-plus/icons-vue";
+import { Search, RefreshCw } from "lucide-vue-next";
 import { lotteryApi } from "@/api/lottery";
 import type {
   StatisticsWinItemDto,
   StatisticsWinItemRequestDto
 } from "@/types/business";
+import AppPagination from "@/components/ui/AppPagination.vue";
+import AppEmpty from "@/components/ui/AppEmpty.vue";
+import AppLoading from "@/components/ui/AppLoading.vue";
+import { toast, extractErrorMessage } from "@/utils/toast";
 
-// 响应式数据
 const loading = ref(false);
-const tableRef = ref();
-
-// 搜索表单
 const filter = reactive({
   purchasedPeriod: "",
   winningPeriod: "",
   lotteryType: "双色球"
 });
-
-// 分页数据
-const pagination = reactive({
-  pageSize: 10,
-  currentPage: 1,
-  total: 0
-});
-
-// 表格数据
+const pagination = reactive({ pageSize: 10, currentPage: 1, total: 0 });
 const dataSource = ref<StatisticsWinItemDto[]>([]);
 
-// 表格列配置
-const columns = ref([
-  {
-    label: "期号",
-    prop: "code",
-    width: 120
-  },
-  {
-    label: "中奖期号",
-    prop: "winCode",
-    width: 120
-  },
-  {
-    label: "购买号码",
-    prop: "buyLotteryString",
-    minWidth: 200
-  },
-  {
-    label: "中奖号码",
-    prop: "winLotteryString",
-    minWidth: 200
-  },
-  {
-    label: "中奖金额",
-    prop: "winAmount",
-    width: 120,
-    align: "right",
-    formatter: (row: StatisticsWinItemDto) => {
-      return row.winAmount > 0 ? `¥${row.winAmount.toLocaleString()}` : "-";
-    },
-    cellClassName: (row: StatisticsWinItemDto) => {
-      return row.winAmount > 0 ? "win-amount" : "";
-    }
-  }
-]);
-
-// 获取数据
-const loadTableData = async () => {
+async function loadTableData() {
   loading.value = true;
   try {
     const params: StatisticsWinItemRequestDto = {
@@ -137,69 +28,118 @@ const loadTableData = async () => {
       pageSize: pagination.pageSize,
       ...filter
     };
-
     const response = await lotteryApi.getStatisticsWinItem(params);
-    dataSource.value = response.items;
-    pagination.total = response.totalCount;
+    dataSource.value = response.items || [];
+    pagination.total = response.totalCount || 0;
   } catch (error) {
-    console.error("获取彩票统计项数据失败:", error);
+    toast.error(extractErrorMessage(error, "获取彩票统计项数据失败"));
   } finally {
     loading.value = false;
   }
-};
+}
 
-// 处理筛选条件变化
-const handleFilterChange = () => {
+function handleFilterChange() {
   pagination.currentPage = 1;
   loadTableData();
-};
+}
 
-// 处理重置
-const handleReset = () => {
+function handleReset() {
   filter.purchasedPeriod = "";
   filter.winningPeriod = "";
   filter.lotteryType = "双色球";
   pagination.currentPage = 1;
   loadTableData();
-};
+}
 
-// 处理分页大小变化
-const handleSizeChange = (size: number) => {
-  pagination.pageSize = size;
-  pagination.currentPage = 1;
-  loadTableData();
-};
-
-// 处理当前页变化
-const handleCurrentChange = (page: number) => {
-  pagination.currentPage = page;
-  loadTableData();
-};
-
-// 初始化加载数据
 onMounted(() => {
   loadTableData();
 });
 </script>
 
-<style scoped>
-.lottery-statistics-item-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">彩票统计项</h1>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body space-y-4">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <select v-model="filter.lotteryType" class="select">
+          <option value="双色球">双色球</option>
+          <option value="快乐8">快乐8</option>
+        </select>
+        <input
+          v-model="filter.purchasedPeriod"
+          type="text"
+          placeholder="请输入购买期号"
+          class="input"
+          @keyup.enter="handleFilterChange"
+        />
+        <input
+          v-model="filter.winningPeriod"
+          type="text"
+          placeholder="请输入开奖期号"
+          class="input"
+          @keyup.enter="handleFilterChange"
+        />
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="btn btn-primary flex-1"
+            @click="handleFilterChange"
+          >
+            <Search class="h-4 w-4" />
+            搜索
+          </button>
+          <button type="button" class="btn btn-secondary" @click="handleReset">
+            <RefreshCw class="h-4 w-4" />
+            重置
+          </button>
+        </div>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
+      <AppLoading v-if="loading" />
+      <AppEmpty v-else-if="dataSource.length === 0" />
 
-:deep(.win-amount) {
-  font-weight: bold;
-  color: #f5222d;
-}
-</style>
+      <template v-else>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>期号</th>
+                <th>中奖期号</th>
+                <th>购买号码</th>
+                <th>中奖号码</th>
+                <th class="text-right">中奖金额</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(row, idx) in dataSource"
+                :key="`${row.code}-${row.winCode}-${idx}`"
+              >
+                <td class="font-medium">{{ row.code }}</td>
+                <td>{{ row.winCode }}</td>
+                <td>{{ row.buyLotteryString }}</td>
+                <td>{{ row.winLotteryString }}</td>
+                <td
+                  class="text-right font-semibold"
+                  :class="row.winAmount > 0 ? 'text-rose-600' : 'text-slate-400'"
+                >
+                  {{ row.winAmount > 0 ? `¥${row.winAmount.toLocaleString()}` : "-" }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <AppPagination
+          v-model:page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          @change="loadTableData"
+        />
+      </template>
+    </div>
+  </div>
+</template>

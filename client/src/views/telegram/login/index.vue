@@ -1,124 +1,92 @@
-<template>
-  <div class="tg-login-container">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">TG登录</span>
-        </div>
-      </template>
-
-      <!-- TG登录区域 -->
-      <div class="login-content">
-        <el-form
-          v-if="isEnter"
-          ref="loginForm"
-          :model="form"
-          :rules="rules"
-          label-width="80px"
-        >
-          <el-form-item label="验证码" prop="username">
-            <el-input v-model="form.username" placeholder="请输入验证码" />
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" @click="submitForm">登录</el-button>
-          </el-form-item>
-        </el-form>
-
-        <div v-else class="login-status">
-          <el-alert
-            :title="loginStatus"
-            :type="getStatusType(loginStatus)"
-            :closable="false"
-            show-icon
-          />
-        </div>
-      </div>
-    </el-card>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { reactive, ref, onMounted } from "vue";
-import { ElMessage } from "element-plus";
+import { ref, computed, onMounted } from "vue";
 import { tgLoginApi } from "@/api/tgLogin";
+import { toast, extractErrorMessage } from "@/utils/toast";
 
-const loginForm = ref<any>(null);
-
-const form = reactive({
-  username: ""
-});
-
-const rules = reactive({
-  username: [{ required: true, message: "请输入验证码", trigger: "blur" }]
-});
-
-const submitForm = () => {
-  loginForm.value.validate(async (valid: boolean) => {
-    if (valid) {
-      try {
-        const result = await tgLoginApi.config(form.username);
-        ElMessage.success("配置成功");
-        // 重新获取状态
-        await checkLoginStatus();
-      } catch (error) {
-        ElMessage.error("配置失败");
-        console.error("TG配置错误:", error);
-      }
-    }
-  });
-};
-
+const code = ref("");
 const isEnter = ref(false);
 const loginStatus = ref("");
+const submitting = ref(false);
 
-const checkLoginStatus = async () => {
+const statusBoxClass = computed(() => {
+  const s = loginStatus.value;
+  if (!s) return "border-slate-200 bg-slate-50 text-slate-700";
+  if (s.includes("Enter"))
+    return "border-amber-200 bg-amber-50 text-amber-800";
+  if (s.includes("Success") || s.includes("已登录"))
+    return "border-emerald-200 bg-emerald-50 text-emerald-800";
+  if (s.includes("Error") || s.includes("失败"))
+    return "border-rose-200 bg-rose-50 text-rose-800";
+  return "border-sky-200 bg-sky-50 text-sky-800";
+});
+
+async function checkLoginStatus() {
   try {
     const str = await tgLoginApi.getStatus();
-    if (str !== undefined && str !== null) {
-      isEnter.value = str.indexOf("Enter") >= 0;
-    }
-    loginStatus.value = str;
-  } catch (error) {
-    console.error("获取TG登录状态失败:", error);
+    isEnter.value = str ? str.indexOf("Enter") >= 0 : false;
+    loginStatus.value = str || "";
+  } catch {
     loginStatus.value = "获取登录状态失败";
     isEnter.value = false;
   }
-};
+}
 
-const getStatusType = (status: string) => {
-  if (!status) return "info";
-  if (status.includes("Enter")) return "warning";
-  if (status.includes("Success") || status.includes("已登录")) return "success";
-  if (status.includes("Error") || status.includes("失败")) return "error";
-  return "info";
-};
+async function submitForm() {
+  if (!code.value.trim()) {
+    toast.warning("请输入验证码");
+    return;
+  }
+  submitting.value = true;
+  try {
+    await tgLoginApi.config(code.value);
+    toast.success("配置成功");
+    await checkLoginStatus();
+  } catch (error) {
+    toast.error(extractErrorMessage(error, "配置失败"));
+  } finally {
+    submitting.value = false;
+  }
+}
 
-onMounted(async () => {
-  await checkLoginStatus();
+onMounted(() => {
+  checkLoginStatus();
 });
 </script>
 
-<style scoped>
-.tg-login-container {
-  padding: 20px;
-}
+<template>
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">TG登录</h1>
+    </div>
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+    <div class="card-body">
+      <div v-if="isEnter" class="max-w-sm space-y-4">
+        <div>
+          <label class="label">验证码</label>
+          <input
+            v-model="code"
+            type="text"
+            placeholder="请输入验证码"
+            class="input"
+            @keyup.enter="submitForm"
+          />
+        </div>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="submitting"
+          @click="submitForm"
+        >
+          {{ submitting ? "提交中..." : "登录" }}
+        </button>
+      </div>
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.login-content {
-  margin-top: 20px;
-}
-
-.login-status {
-  padding: 20px;
-}
-</style>
+      <div
+        v-else
+        :class="['rounded-xl border px-4 py-3 text-sm', statusBoxClass]"
+      >
+        {{ loginStatus || "正在检查登录状态..." }}
+      </div>
+    </div>
+  </div>
+</template>
