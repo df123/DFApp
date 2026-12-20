@@ -53,14 +53,14 @@ public class SsrfGuardTests
     public void EnsureAllowed_NonHttpScheme_ShouldThrow(string? url)
     {
         var act = () => SsrfGuard.EnsureAllowed(url);
-        act.Should().Throw<InvalidOperationException>();
+        act.Should().Throw<BusinessException>();
     }
 
     [Fact]
     public void EnsureAllowed_UserInfoInUrl_ShouldThrow()
     {
         var act = () => SsrfGuard.EnsureAllowed("http://user:pass@example.com/feed");
-        act.Should().Throw<InvalidOperationException>();
+        act.Should().Throw<BusinessException>();
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public class SsrfGuardTests
     public void EnsureAllowed_PrivateIpLiteral_ShouldThrow(string url)
     {
         var act = () => SsrfGuard.EnsureAllowed(url);
-        act.Should().Throw<InvalidOperationException>();
+        act.Should().Throw<BusinessException>();
     }
 
     [Theory]
