@@ -62,7 +62,7 @@ onUnmounted(() => {
     </div>
 
     <div class="card-body">
-      <div class="relative h-80 w-full sm:h-96">
+      <div class="relative h-80 min-h-[380px] w-full sm:h-[60vh] lg:h-[calc(100vh-14rem)]">
         <canvas ref="chartCanvas" />
       </div>
     </div>

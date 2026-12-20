@@ -191,7 +191,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="relative h-80 w-full sm:h-96">
+        <div class="relative h-80 min-h-[360px] w-full sm:h-[50vh] lg:h-[calc(100vh-25rem)]">
           <canvas ref="canvasRef" />
         </div>
 

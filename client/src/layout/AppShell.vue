@@ -123,7 +123,7 @@ function handleLogout() {
 
       <ModuleTabs />
 
-      <main class="mx-auto w-full max-w-7xl flex-1 p-3 sm:p-5 lg:p-6">
+      <main class="w-full flex-1 p-3 sm:p-5 lg:p-6">
         <router-view />
       </main>
     </div>
