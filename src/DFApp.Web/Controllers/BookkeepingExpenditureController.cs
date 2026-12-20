@@ -109,9 +109,12 @@ public class BookkeepingExpenditureController : DFAppControllerBase
     public async Task<IActionResult> GetTotalExpenditureAsync(
         [FromQuery] string? filter,
         [FromQuery] long? categoryId,
-        [FromQuery] bool? isBelongToSelf)
+        [FromQuery] bool? isBelongToSelf,
+        [FromQuery] DateTime? startDate = null,
+        [FromQuery] DateTime? endDate = null)
     {
-        var result = await _bookkeepingExpenditureService.GetTotalExpenditureAsync(filter, categoryId, isBelongToSelf);
+        var result = await _bookkeepingExpenditureService.GetTotalExpenditureAsync(
+            filter, categoryId, isBelongToSelf, startDate, endDate);
         return Success(result);
     }
 

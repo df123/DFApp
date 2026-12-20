@@ -107,6 +107,8 @@ class BookkeepingExpenditureApi {
     filter?: string;
     categoryId?: number;
     isBelongToSelf?: boolean;
+    startDate?: string;
+    endDate?: string;
   }): Promise<number> {
     return http.get(`${this.baseUrl}/total`, { params });
   }

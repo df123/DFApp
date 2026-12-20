@@ -47,6 +47,7 @@ const pagination = reactive({
 const tableData = ref<BookkeepingExpenditureDto[]>([]);
 const categories = ref<BookkeepingCategoryDto[]>([]);
 const pageTotal = ref(0);
+const currentMonthTotal = ref(0);
 const total = ref(0);
 
 const formData = ref<CreateUpdateBookkeepingExpenditureDto>({
@@ -98,16 +99,33 @@ async function loadTableData() {
     tableData.value = result.items || [];
     pagination.total = result.totalCount || 0;
 
-    const totalAmount = await expenditureApi.getTotalExpenditure({
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const lastDay = String(new Date(year, now.getMonth() + 1, 0).getDate()).padStart(2, "0");
+    const monthStart = `${year}-${month}-01`;
+    const monthEnd = `${year}-${month}-${lastDay}`;
+
+    const filterParams = {
       filter: searchForm.filter || undefined,
       categoryId: searchForm.categoryId,
       isBelongToSelf: searchForm.isBelongToSelf
-    });
+    };
+
+    const [totalAmount, monthAmount] = await Promise.all([
+      expenditureApi.getTotalExpenditure(filterParams),
+      expenditureApi.getTotalExpenditure({
+        ...filterParams,
+        startDate: monthStart,
+        endDate: monthEnd
+      })
+    ]);
 
     pageTotal.value = tableData.value.reduce(
       (sum, item) => sum + Number(item.expenditure || 0),
       0
     );
+    currentMonthTotal.value = Number(monthAmount || 0);
     total.value = Number(totalAmount || 0);
   } catch (error) {
     toast.error(extractErrorMessage(error, "加载支出数据失败"));
@@ -131,12 +149,16 @@ function handleReset() {
 
 function handleCreate() {
   currentEditId.value = null;
+  const defaultCategory =
+    categories.value.find(c => c.category === "食") ||
+    categories.value.find(c => c.id === 1) ||
+    categories.value[0];
   formData.value = {
     expenditureDate: new Date().toISOString().split("T")[0],
     expenditure: 0,
     remark: "",
     isBelongToSelf: true,
-    categoryId: categories.value[0]?.id || 1
+    categoryId: defaultCategory?.id ?? 1
   };
   dialogVisible.value = true;
 }
@@ -335,24 +357,6 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 汇总栏 -->
-        <div
-          class="grid grid-cols-2 gap-3 rounded-xl bg-emerald-50/70 p-3.5 ring-1 ring-emerald-100"
-        >
-          <div>
-            <div class="text-xs text-slate-500">本页合计</div>
-            <div class="mt-0.5 text-lg font-bold text-emerald-700">
-              {{ formatMoney(pageTotal) }}
-            </div>
-          </div>
-          <div>
-            <div class="text-xs text-slate-500">筛选总计</div>
-            <div class="mt-0.5 text-lg font-bold text-rose-600">
-              {{ formatMoney(total) }}
-            </div>
-          </div>
-        </div>
-
         <AppLoading v-if="loading" />
         <AppEmpty v-else-if="tableData.length === 0" />
 
@@ -475,6 +479,30 @@ onMounted(() => {
             @change="loadTableData"
           />
         </template>
+
+        <!-- 汇总栏 -->
+        <div
+          class="grid grid-cols-1 gap-3 rounded-xl bg-emerald-50/70 p-3.5 ring-1 ring-emerald-100 sm:grid-cols-3"
+        >
+          <div>
+            <div class="text-xs text-slate-500">本页合计</div>
+            <div class="mt-0.5 text-lg font-bold text-emerald-700">
+              {{ formatMoney(pageTotal) }}
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-500">当月支出</div>
+            <div class="mt-0.5 text-lg font-bold text-sky-700">
+              {{ formatMoney(currentMonthTotal) }}
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-500">筛选总计</div>
+            <div class="mt-0.5 text-lg font-bold text-rose-600">
+              {{ formatMoney(total) }}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

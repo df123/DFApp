@@ -290,8 +290,15 @@ public class BookkeepingExpenditureService : CrudServiceBase<
     /// <param name="filter">过滤关键字</param>
     /// <param name="categoryId">分类 ID</param>
     /// <param name="isBelongToSelf">是否属于自己</param>
+    /// <param name="startDate">开始日期（包含）</param>
+    /// <param name="endDate">结束日期（包含）</param>
     /// <returns>支出总额</returns>
-    public async Task<decimal> GetTotalExpenditureAsync(string? filter = null, long? categoryId = null, bool? isBelongToSelf = null)
+    public async Task<decimal> GetTotalExpenditureAsync(
+        string? filter = null,
+        long? categoryId = null,
+        bool? isBelongToSelf = null,
+        DateTime? startDate = null,
+        DateTime? endDate = null)
     {
         var query = await ApplyOwnerFilterAsync(Repository.GetQueryable());
 
@@ -317,6 +324,18 @@ public class BookkeepingExpenditureService : CrudServiceBase<
         if (isBelongToSelf.HasValue)
         {
             query = query.Where(x => x.IsBelongToSelf == isBelongToSelf.Value);
+        }
+
+        if (startDate.HasValue)
+        {
+            var start = startDate.Value.Date;
+            query = query.Where(x => x.ExpenditureDate >= start);
+        }
+
+        if (endDate.HasValue)
+        {
+            var endExclusive = endDate.Value.Date.AddDays(1);
+            query = query.Where(x => x.ExpenditureDate < endExclusive);
         }
 
         return query.Sum(x => x.Expenditure);
