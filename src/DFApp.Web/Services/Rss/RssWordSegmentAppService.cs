@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
-using System.Linq.Dynamic.Core;
 using System.Threading.Tasks;
 using DFApp.Rss;
 using DFApp.Web.Data;
@@ -127,17 +126,16 @@ public class RssWordSegmentAppService : AppServiceBase
     public async Task<PagedResultDto<WordSegmentStatisticsDto>> GetStatisticsAsync(
         GetRssWordSegmentsRequestDto input)
     {
+        var timer = Stopwatch.StartNew();
         var wordSegmentQueryable = _rssWordSegmentRepository.GetQueryable();
 
         // 应用过滤条件
         if (input.RssSourceId.HasValue)
         {
-            var filterItemIds = await _rssMirrorItemRepository.GetQueryable()
-                .Where(x => x.RssSourceId == input.RssSourceId.Value)
-                .Select(x => x.Id)
-                .ToListAsync();
-
-            wordSegmentQueryable = wordSegmentQueryable.Where(x => filterItemIds.Contains(x.RssMirrorItemId));
+            wordSegmentQueryable = wordSegmentQueryable.Where(x =>
+                SqlFunc.Subqueryable<RssMirrorItem>()
+                    .Where(item => item.Id == x.RssMirrorItemId && item.RssSourceId == input.RssSourceId.Value)
+                    .Any());
         }
 
         if (input.LanguageType.HasValue)
@@ -150,35 +148,29 @@ public class RssWordSegmentAppService : AppServiceBase
             wordSegmentQueryable = wordSegmentQueryable.Where(x => x.Word.Contains(input.Filter));
         }
 
-        // 在内存中执行分组统计
-        var allSegments = await wordSegmentQueryable.ToListAsync();
+        if (!string.IsNullOrWhiteSpace(input.Word))
+        {
+            wordSegmentQueryable = wordSegmentQueryable.Where(x => x.Word.ToLower() == input.Word.ToLower());
+        }
 
-        var statisticsQuery = allSegments
-            .GroupBy(x => x.Word.ToLower())
+        var grouped = wordSegmentQueryable.GroupBy(x => x.Word.ToLower());
+        var totalCount = await grouped.Clone().Select(x => x.Word.ToLower()).CountAsync();
+        var sorting = SortingSanitizer.Sanitize<WordSegmentStatisticsDto>(input.Sorting, "TotalCount desc");
+        var items = await grouped
             .Select(g => new WordSegmentStatisticsDto
             {
-                Word = g.First().Word,
-                TotalCount = g.Sum(x => x.Count),
-                ItemCount = g.Select(x => x.RssMirrorItemId).Distinct().Count(),
-                LanguageType = g.First().LanguageType
+                Word = SqlFunc.AggregateMin(g.Word),
+                TotalCount = SqlFunc.AggregateSum(g.Count),
+                ItemCount = SqlFunc.AggregateDistinctCount(g.RssMirrorItemId),
+                LanguageType = SqlFunc.AggregateMin(g.LanguageType)
             })
-            .AsQueryable();
-
-        // 排序（字段经 DTO 属性白名单净化，避免任意动态表达式求值）
-        statisticsQuery = statisticsQuery.OrderBy(
-            SortingSanitizer.Sanitize<WordSegmentStatisticsDto>(input.Sorting, "TotalCount desc"));
-
-        // 获取总数
-        var totalCount = statisticsQuery.Count();
-
-        // 分页
-        var items = statisticsQuery
+            .OrderBy(sorting + ", Word asc")
             .Skip(input.SkipCount)
             .Take(input.MaxResultCount)
-            .ToList();
+            .ToListAsync();
 
-        _logger.LogInformation("获取分词统计，来源：{RssSourceId}，语言：{LanguageType}，总数：{TotalCount}",
-            input.RssSourceId, input.LanguageType, totalCount);
+        _logger.LogInformation("获取分词统计，来源：{RssSourceId}，语言：{LanguageType}，总数：{TotalCount}，耗时：{ElapsedMs} 毫秒",
+            input.RssSourceId, input.LanguageType, totalCount, timer.ElapsedMilliseconds);
 
         return new PagedResultDto<WordSegmentStatisticsDto>(totalCount, items);
     }

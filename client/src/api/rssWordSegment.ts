@@ -6,6 +6,15 @@ import type {
   WordSegmentStatisticsDto
 } from "@/types/business";
 
+function toQueryParams(input: GetRssWordSegmentsRequestDto) {
+  const { pageIndex = 1, pageSize = 20, ...filters } = input;
+  return {
+    ...filters,
+    skipCount: (pageIndex - 1) * pageSize,
+    maxResultCount: pageSize
+  };
+}
+
 class RssWordSegmentApi {
   private baseUrl = "/api/app/rss-word-segment";
 
@@ -15,7 +24,7 @@ class RssWordSegmentApi {
   async getList(
     input: GetRssWordSegmentsRequestDto
   ): Promise<PagedResultDto<RssWordSegmentWithItemDto>> {
-    return http.get(this.baseUrl, { params: input });
+    return http.get(this.baseUrl, { params: toQueryParams(input) });
   }
 
   /**
@@ -24,7 +33,7 @@ class RssWordSegmentApi {
   async getStatistics(
     input: GetRssWordSegmentsRequestDto
   ): Promise<PagedResultDto<WordSegmentStatisticsDto>> {
-    return http.get(`${this.baseUrl}/statistics`, { params: input });
+    return http.get(`${this.baseUrl}/statistics`, { params: toQueryParams(input) });
   }
 
   /**

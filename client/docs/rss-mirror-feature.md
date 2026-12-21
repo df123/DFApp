@@ -37,7 +37,7 @@ RSS镜像站点前端提供了三个主要页面，用于管理RSS源、查看RS
    - 批量删除
 
 3. **分词统计** (`/download-subscription/rss-word-segments`)
-   - 全部分词统计查看（支持分页）
+   - 全部分词统计默认每页 50 条，详情默认每页 20 条。rssWordSegment.ts 将两个列表各自的页码和每页条数转换为 skipCount 和 maxResultCount。
    - 分词详情列表查看
    - 按分词精确筛选
    - 直接下载到Aria2

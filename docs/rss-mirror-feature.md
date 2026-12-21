@@ -382,7 +382,7 @@ public class RssWordSegmentAppService : ApplicationService
         GetRssWordSegmentsRequestDto input);
 
     // 获取分词统计
-    Task<List<WordSegmentStatisticsDto>> GetStatisticsAsync(
+    Task<PagedResultDto<WordSegmentStatisticsDto>> GetStatisticsAsync(
         long? rssSourceId, int? languageType, int top);
 
     // 删除操作
@@ -713,7 +713,9 @@ GET /api/app/rss-word-segment/statistics
 - `word`: 分词文本（去重后）
 - `totalCount`: 该词在所有条目中出现的总次数
 - `itemCount`: 包含该词的不同条目数量
-- 按分词的小写形式进行去重（GroupBy）
+- SQLite 按 lower(Word) 分组，内置 lower 仅转换 ASCII 大写字母。每组取最小原文和最小语言编号，累加 Count，并按镜像条目 ID 去重计数。
+- 数据库分别计算分组总数和当前页，默认按总次数降序、分词升序排列。服务日志记录查询耗时（毫秒）。
+- 后端启动时自动在 Transient.db 创建覆盖索引 IX_AppRssWordSegment_Statistics。手动部署可在该库执行 `sql/rss-word-segment-statistics.sql`。
 
 #### 3. 删除指定条目的所有分词
 ```http
