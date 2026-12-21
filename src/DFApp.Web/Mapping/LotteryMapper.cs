@@ -202,23 +202,6 @@ public partial class LotteryMapper
     [MapperIgnoreTarget(nameof(LotteryPrizegradesEntity.Result))]
     public partial LotteryPrizegradesEntity MapToEntityFromPrizegradesItem(PrizegradesItemDtoType dto);
 
-    // ==================== 外部数据中间 DTO 映射（旧命名空间 DFApp.Lottery，用于 JSON 反序列化）====================
-
-    /// <summary>
-    /// 旧命名空间 ResultItemDto → LotteryResult（忽略 Prizegrades 导航属性）
-    /// 用于 LotteryDataFetchService 中 JSON 反序列化后的映射
-    /// </summary>
-    [MapperIgnoreTarget(nameof(LotteryResultEntity.Prizegrades))]
-    public partial LotteryResultEntity MapToEntityFromExternalResultItem(ResultItemDto dto);
-
-    /// <summary>
-    /// 旧命名空间 PrizegradesItemDto → LotteryPrizegrades（忽略导航属性和外键）
-    /// 用于 LotteryDataFetchService 中 JSON 反序列化后的映射
-    /// </summary>
-    [MapperIgnoreTarget(nameof(LotteryPrizegradesEntity.LotteryResultId))]
-    [MapperIgnoreTarget(nameof(LotteryPrizegradesEntity.Result))]
-    public partial LotteryPrizegradesEntity MapToEntityFromExternalPrizegradesItem(PrizegradesItemDto dto);
-
     // ==================== LotterySimulation SSQ 映射 ====================
 
     /// <summary>

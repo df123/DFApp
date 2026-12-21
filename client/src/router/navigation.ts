@@ -67,8 +67,7 @@ export const navGroups: NavGroup[] = [
       { path: "/lottery/statistics", title: "统计分析" },
       { path: "/lottery/statistics-item", title: "统计项" },
       { path: "/lottery/simulation/ssq", title: "双色球模拟" },
-      { path: "/lottery/simulation/kl8", title: "快乐8模拟" },
-      { path: "/lottery/data-fetch", title: "数据抓取" }
+      { path: "/lottery/simulation/kl8", title: "快乐8模拟" }
     ]
   },
   {

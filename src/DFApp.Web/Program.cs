@@ -105,9 +105,6 @@ public class Program
             // 注册油价刷新器（无状态，使用 Transient）
             builder.Services.AddTransient<GasolinePriceRefresher>();
 
-            // 注册开奖补数 Job 本体，供定时调度与手动触发共用
-            builder.Services.AddTransient<DFApp.Web.Background.LotteryResultJob>();
-
             // 配置 HttpClient
             builder.Services.AddHttpClient();
             builder.Services.AddHttpClient<Aria2RpcClient>();
@@ -137,7 +134,6 @@ public class Program
             builder.Services.AddScoped<DFApp.Web.Services.Rss.IWordSegmentService, DFApp.Web.Services.Rss.WordSegmentService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryResultService>();
-            builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryDataFetchService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.Simulation.LotterySSQSimulationService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.Simulation.LotteryKL8SimulationService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.CompoundLotteryService>();

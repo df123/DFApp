@@ -148,12 +148,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import("@/views/lottery/simulation/kl8/index.vue"),
         meta: { title: "快乐8模拟" }
       },
-      {
-        path: "lottery/data-fetch",
-        name: "LotteryDataFetch",
-        component: () => import("@/views/lottery/data-fetch.vue"),
-        meta: { title: "数据获取测试" }
-      },
       // 下载与订阅
       {
         path: "download-subscription",

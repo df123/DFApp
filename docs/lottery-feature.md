@@ -20,9 +20,9 @@
 ### 核心功能
 1. **历史数据初始化** - 首次运行从起始期号全量拉取（双色球 2013 起、快乐8 2020 起）
 2. **每日增量补数** - Quartz 定时任务（每天 23:00）从库内最新期号续抓到当天
-3. **手动触发补数** - 前端"彩票数据获取"页面提供"立即补数"按钮，`POST /api/app/lottery-data-fetch/trigger-job` 后台执行与定时任务完全相同的补数逻辑，立即返回
-4. **奖级信息** - 每期开奖同步保存奖级（一等/二等奖注数与金额）
-5. **手动抓取** - `LotteryDataFetchService` 提供按日期/页号的手动拉取入口
+3. **奖级信息** - 每期开奖同步保存奖级（一等/二等奖注数与金额）
+
+> 注：原有的手动抓取与数据获取测试页面/接口（`LotteryDataFetch*`）已于 2026-12 下线，统一由每晚 23:00 定时任务自动维护。
 
 ## 技术架构
 
@@ -42,7 +42,6 @@
 | 文件 | 职责 |
 | --- | --- |
 | `src/DFApp.Web/Background/LotteryResultJob.cs` | 定时任务：初始化 + 增量补数 |
-| `src/DFApp.Web/Services/Lottery/LotteryDataFetchService.cs` | 手动抓取 |
 | `src/DFApp.Web/DTOs/Lottery/LotteryConst.cs` | 彩种常量（中英文名、起始期号） |
 | `src/DFApp.Web/DTOs/Lottery/LotteryInputDto.cs` | 上游响应 DTO（total/pageNo/pageSize/result） |
 | `src/DFApp.Web/Mapping/LotteryMapper.cs` | Mapperly 实体映射 |
@@ -85,10 +84,8 @@
 | 断档补数_应从最后日期续到今天并写入全部缺漏期数 | pageNo=0 起点页号 |
 | 今日已有其他彩种数据时_当前彩种仍应正常拉取 | 今天检查未按彩种过滤 |
 | 断档起点_应取当前彩种自己的最新期号 | 最新期号选取未按彩种过滤 |
-| 手动触发_应在后台执行完整补数并立即返回 | 手动触发接口（后台执行 + 立即返回） |
 | 任务执行中重复触发_应直接跳过不产生重复数据 | 并发防护（假代理阻塞门构造慢上游场景） |
 | 数据库配置令牌后_补数任务请求应携带该令牌 | 令牌只读数据库（AppConfigurationInfo） |
-| 数据库配置令牌后_手动抓取请求也应携带该令牌 | 令牌只读数据库（AppConfigurationInfo） |
 | 配置文件配置令牌_已移除不再生效 | 移除 appsettings/环境变量配置途径 |
 
 运行：`dotnet test test/DFApp.Web.Tests --filter "FullyQualifiedName~LotteryResultJobTests"`

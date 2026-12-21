@@ -12,16 +12,10 @@ using DFApp.Lottery;
 using DFApp.Web.Background;
 using DFApp.Web.Data;
 using DFApp.Web.Data.Configuration;
-using DFApp.Web.DTOs.Lottery;
-using DFApp.Web.Infrastructure;
 using DFApp.Web.Mapping;
-using DFApp.Web.Permissions;
-using DFApp.Web.Services.Lottery;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SqlSugar;
 using Xunit;
 using Xunit.Abstractions;
@@ -150,62 +144,6 @@ public class LotteryResultJobTests : IDisposable
         var ssq = db.Queryable<LotteryResult>().Where(x => x.Name == "双色球").ToList();
         ssq.Should().HaveCount(6, "应从双色球自己的最新期 2026005（01-13）续到今天，补齐 4 期");
         ssq.Select(x => x.Code).Should().Contain(new[] { "2026006", "2026007", "2026008", "2026009" });
-    }
-
-    [Fact]
-    public async Task 手动触发_应在后台执行完整补数并立即返回()
-    {
-        var db = CreateTestDb(out var path);
-        _tempDbPaths.Add(path);
-        SeedResult(db, "双色球", "2013001", "2013-01-01(二)", "二");
-        SeedResult(db, "双色球", "2026005", "2026-01-13(二)", "二");
-        SeedPrizegrades(db, 1);
-        SeedPrizegrades(db, 2);
-
-        var draws = new List<FakeDraw>();
-        foreach (var (code, date, week) in new[]
-        {
-            ("2026006", "2026-01-15(四)", "四"), ("2026007", "2026-01-18(日)", "日"),
-            ("2026008", "2026-01-20(二)", "二"), ("2026009", "2026-01-22(四)", "四"),
-        })
-        {
-            draws.Add(new("双色球", code, date, "01,02,03,04,05,06", "07"));
-        }
-
-        using var server = new FakeLotteryProxyServer(draws);
-        var job = CreateJob(db, server);
-        var service = new LotteryDataFetchService(
-            new Mock<ICurrentUser>().Object,
-            new Mock<IPermissionChecker>().Object,
-            new SqlSugarRepository<LotteryResult, long>(db),
-            new SqlSugarRepository<LotteryPrizegrades, long>(db),
-            new ConfigurationInfoRepository(db),
-            job,
-            new SimpleHttpClientFactory(),
-            BuildConfiguration(server),
-            new TestOutputLogger<LotteryDataFetchService>(_output));
-
-        var response = service.TriggerResultJob();
-        response.Success.Should().BeTrue("触发接口应立即返回成功");
-
-        var polling = CreatePollingClient(path);
-        for (int i = 0; i < 200; i++)
-        {
-            if (polling.Queryable<LotteryResult>().Count(x => x.Name == "双色球") >= 6)
-            {
-                break;
-            }
-            await Task.Delay(50);
-        }
-
-        polling.Queryable<LotteryResult>().Count(x => x.Name == "双色球")
-            .Should().Be(6, "后台任务应完成 4 期补数");
-        polling.Queryable<LotteryPrizegrades>().Count()
-            .Should().Be(4 + 4 * 2, "新补的 4 期每期应带 2 条奖级");
-        lock (server.Requests)
-        {
-            server.Requests.Should().NotContain(r => r.EndsWith("|pageNo=0"));
-        }
     }
 
     [Fact]
@@ -345,45 +283,6 @@ public class LotteryResultJobTests : IDisposable
     }
 
     [Fact]
-    public async Task 数据库配置令牌后_手动抓取请求也应携带该令牌()
-    {
-        var db = CreateTestDb(out var path);
-        _tempDbPaths.Add(path);
-        SeedProxyToken(db, "db-fetch-token");
-
-        var draws = new List<FakeDraw>
-        {
-            new("双色球", "2026009", "2026-01-22(四)", "01,02,03,04,05,06", "07"),
-        };
-        using var server = new FakeLotteryProxyServer(draws);
-        var service = new LotteryDataFetchService(
-            new Mock<ICurrentUser>().Object,
-            new Mock<IPermissionChecker>().Object,
-            new SqlSugarRepository<LotteryResult, long>(db),
-            new SqlSugarRepository<LotteryPrizegrades, long>(db),
-            new ConfigurationInfoRepository(db),
-            CreateJob(db, server),
-            new SimpleHttpClientFactory(),
-            BuildConfiguration(server),
-            new TestOutputLogger<LotteryDataFetchService>(_output));
-
-        var response = await service.FetchLotteryData(new LotteryDataFetchRequestDto
-        {
-            LotteryType = "ssq",
-            DayStart = "2026-01-15",
-            DayEnd = "2026-01-22",
-            PageNo = 1,
-            SaveToDatabase = false,
-        });
-
-        response.Success.Should().BeTrue();
-        lock (server.RequestTokens)
-        {
-            server.RequestTokens.Should().ContainSingle().Which.Should().Be("db-fetch-token");
-        }
-    }
-
-    [Fact]
     public async Task 假代理探活_应能返回响应()
     {
         using var server = new FakeLotteryProxyServer(new List<FakeDraw>());
@@ -434,18 +333,6 @@ public class LotteryResultJobTests : IDisposable
         return new ConfigurationBuilder()
             .AddInMemoryCollection(settings)
             .Build();
-    }
-
-    /// <summary>对同一临时库文件的独立连接（后台任务写库时并发轮询用，避免争用同一 SqlSugarClient）</summary>
-    private static SqlSugarClient CreatePollingClient(string path)
-    {
-        return new SqlSugarClient(new ConnectionConfig
-        {
-            ConnectionString = $"DataSource={path}",
-            DbType = DbType.Sqlite,
-            InitKeyType = InitKeyType.Attribute,
-            IsAutoCloseConnection = true,
-        });
     }
 
     /// <summary>建临时库并按生产 DDL 建表（与远程 sql/03 迁移后的真实结构一致，无 ExtraProperties/IsDeleted 遗留列）</summary>
