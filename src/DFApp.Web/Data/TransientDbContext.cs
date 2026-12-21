@@ -78,6 +78,8 @@ CREATE INDEX IF NOT EXISTS ""IX_AppRssWordSegment_LanguageType"" ON ""AppRssWord
 CREATE INDEX IF NOT EXISTS ""IX_AppRssWordSegment_RssMirrorItemId"" ON ""AppRssWordSegment"" (""RssMirrorItemId"");
 CREATE INDEX IF NOT EXISTS ""IX_AppRssWordSegment_Word"" ON ""AppRssWordSegment"" (""Word"");
 CREATE INDEX IF NOT EXISTS ""IX_AppRssWordSegment_Statistics"" ON ""AppRssWordSegment"" (lower(""Word""), ""RssMirrorItemId"", ""Count"", ""LanguageType"", ""Word"");
+CREATE INDEX IF NOT EXISTS ""IX_AppRssWordSegment_CreationTime"" ON ""AppRssWordSegment"" (""CreationTime"");
+CREATE UNIQUE INDEX IF NOT EXISTS ""UX_AppRssWordSegment_Classified"" ON ""AppRssWordSegment"" (""RssMirrorItemId"", lower(""Word"")) WHERE ""PartOfSpeech"" IS NOT NULL;
 ");
     }
 }

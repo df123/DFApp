@@ -54,34 +54,7 @@ public class RssWordSegmentAppService : AppServiceBase
     /// <returns>分页结果</returns>
     public async Task<PagedResultDto<RssWordSegmentWithItemDto>> GetListAsync(GetRssWordSegmentsRequestDto input)
     {
-        var queryable = _rssWordSegmentRepository.GetQueryable();
-
-        // 应用过滤条件
-        if (!string.IsNullOrWhiteSpace(input.Filter))
-        {
-            queryable = queryable.Where(x => x.Word.Contains(input.Filter));
-        }
-
-        if (input.RssSourceId.HasValue)
-        {
-            // 先获取匹配源的镜像条目ID列表
-            var filterItemIds = await _rssMirrorItemRepository.GetQueryable()
-                .Where(x => x.RssSourceId == input.RssSourceId.Value)
-                .Select(x => x.Id)
-                .ToListAsync();
-
-            queryable = queryable.Where(x => filterItemIds.Contains(x.RssMirrorItemId));
-        }
-
-        if (input.LanguageType.HasValue)
-        {
-            queryable = queryable.Where(x => x.LanguageType == input.LanguageType.Value);
-        }
-
-        if (!string.IsNullOrWhiteSpace(input.Word))
-        {
-            queryable = queryable.Where(x => x.Word.ToLower() == input.Word.ToLower());
-        }
+        var queryable = FilteredSegments(input);
 
         // 排序（字段经实体属性白名单净化，防止排序参数注入 SQL）
         queryable = queryable.OrderBy(
@@ -127,31 +100,7 @@ public class RssWordSegmentAppService : AppServiceBase
         GetRssWordSegmentsRequestDto input)
     {
         var timer = Stopwatch.StartNew();
-        var wordSegmentQueryable = _rssWordSegmentRepository.GetQueryable();
-
-        // 应用过滤条件
-        if (input.RssSourceId.HasValue)
-        {
-            wordSegmentQueryable = wordSegmentQueryable.Where(x =>
-                SqlFunc.Subqueryable<RssMirrorItem>()
-                    .Where(item => item.Id == x.RssMirrorItemId && item.RssSourceId == input.RssSourceId.Value)
-                    .Any());
-        }
-
-        if (input.LanguageType.HasValue)
-        {
-            wordSegmentQueryable = wordSegmentQueryable.Where(x => x.LanguageType == input.LanguageType.Value);
-        }
-
-        if (!string.IsNullOrWhiteSpace(input.Filter))
-        {
-            wordSegmentQueryable = wordSegmentQueryable.Where(x => x.Word.Contains(input.Filter));
-        }
-
-        if (!string.IsNullOrWhiteSpace(input.Word))
-        {
-            wordSegmentQueryable = wordSegmentQueryable.Where(x => x.Word.ToLower() == input.Word.ToLower());
-        }
+        var wordSegmentQueryable = FilteredSegments(input);
 
         var grouped = wordSegmentQueryable.GroupBy(x => x.Word.ToLower());
         var totalCount = await grouped.Clone().Select(x => x.Word.ToLower()).CountAsync();
@@ -173,6 +122,37 @@ public class RssWordSegmentAppService : AppServiceBase
             input.RssSourceId, input.LanguageType, totalCount, timer.ElapsedMilliseconds);
 
         return new PagedResultDto<WordSegmentStatisticsDto>(totalCount, items);
+    }
+
+    private ISugarQueryable<RssWordSegment> FilteredSegments(GetRssWordSegmentsRequestDto input)
+    {
+        var query = _rssWordSegmentRepository.GetQueryable();
+
+        // 应用过滤条件
+        if (input.RssSourceId.HasValue)
+        {
+            query = query.Where(x =>
+                SqlFunc.Subqueryable<RssMirrorItem>()
+                    .Where(item => item.Id == x.RssMirrorItemId && item.RssSourceId == input.RssSourceId.Value)
+                    .Any());
+        }
+
+        if (input.LanguageType.HasValue)
+        {
+            query = query.Where(x => x.LanguageType == input.LanguageType.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(input.Filter))
+        {
+            query = query.Where(x => x.Word.Contains(input.Filter));
+        }
+
+        if (!string.IsNullOrWhiteSpace(input.Word))
+        {
+            query = query.Where(x => x.Word.ToLower() == input.Word.ToLower());
+        }
+
+        return query;
     }
 
     /// <summary>

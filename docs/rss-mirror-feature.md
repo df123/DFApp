@@ -297,7 +297,7 @@ public class WordSegmentResult
 
 **WordSegmentService.cs**
 - 实现了多语言分词服务
-- 支持中文（基于CJK字符）、英文（基于单词）、日文（基于假名）
+- 支持中文（SmartCn）、英文（单词规则）、日文（Kuromoji）
 - 自动检测语言类型
 - 词频统计
 
@@ -737,72 +737,32 @@ DELETE /api/app/rss-word-segment/by-source/{rssSourceId}
 
 ### 1. 分词服务 (WordSegmentService)
 
-#### 语言检测
-- 统计CJK字符（中日韩统一表意文字）
-- 统计英文字母
-- 统计日文假名（平假名、片假名）
-- 根据比例判断主导语言
+#### 三语分词 v2
 
-#### 分词策略
+标题先做 Unicode NFKC 标准化，识别标题开头的字幕组和词典中的优先词条。按文字片段分别处理，保留中日英混排中的各段。中文使用 Lucene.NET SmartCn，含假名的连续汉字及假名片段使用 Kuromoji 普通模式，英文按字母、数字及词内撇号切分并转小写。纯汉字默认按中文处理，日文专名可用词典指定语言 2。数字和拉丁字母标签沿用英文编号 1。
 
-**中文分词** (LanguageType = 0)
-```csharp
-private List<WordSegmentResult> SegmentChinese(string text)
-{
-    var results = new List<WordSegmentResult>();
-    // 1. 提取连续的CJK字符
-    // 2. 按字符分割（简单的单字符切分）
-    // 3. 过滤停用词
-    // 4. 统计词频
-    return results;
-}
-```
+内置规则识别季集、年份、分辨率、来源、编码及字幕等标签，支持 H.265 与 HEVC 等别名归一。词典可自定义类别、标准词、语言和停用词。规则按长度优先匹配，替换只执行一次。每个标题按忽略大小写的词分组，每组一行，Count 等于实际出现次数，PartOfSpeech 保存类别。抓取和重建复用 Rows，每批最多写入 100 行。
 
-**英文分词** (LanguageType = 1)
-```csharp
-private List<WordSegmentResult> SegmentEnglish(string text)
-{
-    var results = new List<WordSegmentResult>();
-    // 1. 提取单词
-    // 2. 转换为小写
-    // 3. 过滤停用词（the, is, at, which, on等）
-    // 4. 统计词频
-    return results;
-}
-```
+#### 工具接口
 
-**日文分词** (LanguageType = 2)
-```csharp
-private List<WordSegmentResult> SegmentJapanese(string text)
-{
-    var results = new List<WordSegmentResult>();
-    // 1. 提取假名字符
-    // 2. 提取CJK字符
-    // 3. 组合切分
-    // 4. 统计词频
-    return results;
-}
-```
+统一前缀为 `/api/app/rss-word-tools`。查询和预览需要 DFApp.Rss 权限。全局词典写入、开始及控制重建需要 admin 角色和 DFApp.Rss.Update。
 
-#### 词频统计
-```csharp
-public Dictionary<string, int> SegmentAndCount(string text)
-{
-    var segments = Segment(text);
-    var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+| 方法和路径 | 用途 |
+| --- | --- |
+| GET /dictionary、PUT /dictionary | 读取或提交 revision 和 rules，检测并发编辑，最多 2000 条 |
+| POST /preview | 提交 title，按已保存词典返回词、语言、类别、次数 |
+| GET /ranking | days 取 1、7 或 30，mode 取 hot、growth 或 new，可传 sourceId |
+| GET /history | word 精确匹配，可传 sourceId，返回近 30 天有记录的日期与次数 |
+| GET /rebuild、POST /rebuild | 查看进度或提交可选 sourceId、from、to，入库日期含首尾 |
+| POST /rebuild/pause、POST /rebuild/resume | 暂停、继续或从失败批次重试 |
 
-    foreach (var segment in segments)
-    {
-        var key = segment.Word.ToLower();
-        if (counts.ContainsKey(key))
-            counts[key]++;
-        else
-            counts[key] = 1;
-    }
+按服务器本地自然日计数。增长榜按本期减去前一个等长周期的次数排序，新词按目前保留的数据首次出现时间判断。榜单最多 30 项，内存缓存 2 分钟。
 
-    return counts;
-}
-```
+#### 发布与历史重建
+
+发布完整后端产物，包括新增的 Lucene.NET 依赖。启动时自动在 Transient.db 上应用与 `sql/rss-word-tools.sql` 相同的索引。旧记录类别为空，不受新记录唯一索引影响。个人单实例部署需保留可写目录 `App_Data/rss-words/`，其中 dictionary.json 和 rebuild.json 分别保存词典和任务进度，备份时需连同词典一起保存。
+
+升级不会自动覆盖历史分词。建议先对一个来源或短日期范围重建，验证后全量重建。重建期间旧数据与新数据并存，旧版重复词的统计仍可能偏高。Quartz 每 5 秒调度，禁止并发，每批最多 50 个标题，独立事务替换分词，以原入库时间记录趋势。失败回滚当前批次，重启后任务暂停，重试从已提交游标继续。算法或词典版本变化后需新建任务。重建期间不可保存词典。
 
 ### 2. RSS抓取后台任务 (RssMirrorFetchWorker)
 
@@ -874,25 +834,9 @@ private async Task FetchRssSource(RssSource source)
             // 第三步：保存更改以生成ID
             await unitOfWork.SaveChangesAsync();
 
-            // 第四步：插入分词数据
-            foreach (var item in newItems)
-            {
-                var wordSegments = _wordSegmentService.Segment(item.Title);
-                var segmentDict = _wordSegmentService.SegmentAndCount(item.Title);
-
-                foreach (var segment in wordSegments)
-                {
-                    var rssWordSegment = new RssWordSegment
-                    {
-                        RssMirrorItemId = item.Id,  // ID已生成
-                        Word = segment.Word,
-                        LanguageType = segment.LanguageType,
-                        Count = segmentDict.TryGetValue(segment.Word.ToLower(), out var count) ? count : 1,
-                        CreationTime = DateTime.Now
-                    };
-                    await _rssWordSegmentRepository.InsertAsync(rssWordSegment);
-                }
-            }
+            // 第四步：合并同一条目的重复词后批量写入
+            foreach (var batch in newItems.SelectMany(_wordSegmentService.Rows).Chunk(100))
+                await _rssWordSegmentRepository.InsertAsync(batch.ToList());
 
             // 5. 更新RSS源状态（重新获取以避免并发问题）
             var currentSource = await _rssSourceRepository.GetAsync(source.Id);
@@ -1428,17 +1372,7 @@ Logs/DFApp.log
 
 **症状**: 分词统计显示的分词不符合预期
 
-**可能原因**:
-- 分词服务实现较简单，不支持复杂分词
-- 停用词列表不完整
-- 语言检测不准确
-
-**解决方案**:
-1. 当前实现是基于规则的简单分词，适合基本场景
-2. 如需高级分词，可集成第三方分词库：
-   - 中文：Jieba.Net、Lucene.Net.Analysis.SmartCn
-   - 日文：MeCab.Net
-   - 英文：NLTK、Stanford NLP
+先使用分词测试检查原始标题。纯汉字日文专名可手动指定语言。若当前测试正常而历史统计偏高，请检查是否已使用新版算法完成历史重建。排行榜会缓存两分钟。
 
 ### 3. 后台任务未执行
 
@@ -1645,12 +1579,9 @@ await _rssWordWordSegmentRepository.InsertManyAsync(wordSegments);
 - Podcast feeds
 - JSON Feed
 
-### 2. 高级分词
+### 2. 分词质量评估
 
-集成专业分词库：
-- **中文**: Jieba.Net、Lucene.Net.Analysis.SmartCn
-- **日文**: MeCab.Net、NMeCab
-- **英文**: NLTK、Stanford NLP（通过Python interop）
+可按来源抽样建立中日英标注集，持续跟踪专名、混排及资源标签的识别效果。
 
 ### 3. 智能推荐
 

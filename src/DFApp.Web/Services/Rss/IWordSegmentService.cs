@@ -7,6 +7,7 @@ namespace DFApp.Web.Services.Rss
     /// </summary>
     public interface IWordSegmentService
     {
+        List<DFApp.Rss.RssWordSegment> Rows(DFApp.Rss.RssMirrorItem item);
         /// <summary>
         /// 对文本进行分词
         /// </summary>

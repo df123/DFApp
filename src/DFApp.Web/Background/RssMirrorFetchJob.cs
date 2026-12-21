@@ -150,27 +150,9 @@ namespace DFApp.Web.Background
                         item.Id = await _rssMirrorItemRepository.InsertReturnIdAsync(item);
                     }
 
-                    // 插入分词数据
-                    foreach (var item in newItems)
-                    {
-                        var wordSegments = _wordSegmentService.Segment(item.Title);
-                        var segmentDict = _wordSegmentService.SegmentAndCount(item.Title);
-
-                        foreach (var segment in wordSegments)
-                        {
-                            var rssWordSegment = new RssWordSegment
-                            {
-                                RssMirrorItemId = item.Id,
-                                Word = segment.Word,
-                                LanguageType = segment.LanguageType,
-                                Count = segmentDict.TryGetValue(segment.Word.ToLower(), out var count) ? count : 1,
-                                CreationTime = DateTime.Now
-                            };
-                            await _rssWordSegmentRepository.InsertAsync(rssWordSegment);
-                        }
-
-                        newItemCount++;
-                    }
+                    foreach (var batch in newItems.SelectMany(_wordSegmentService.Rows).Chunk(100))
+                        await _rssWordSegmentRepository.InsertAsync(batch.ToList());
+                    newItemCount = newItems.Count;
 
                     _transientDb.Client.Ado.CommitTran();
                 }

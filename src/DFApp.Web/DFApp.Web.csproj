@@ -10,12 +10,15 @@
 	<ItemGroup>
 		<Compile Remove="Logs\**" />
 		<Content Remove="Logs\**" />
+		<Content Remove="App_Data\rss-words\**" />
 		<EmbeddedResource Remove="Logs\**" />
 		<None Remove="Logs\**" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="BencodeNET" Version="5.0.0" />
+		<PackageReference Include="Lucene.Net.Analysis.SmartCn" Version="4.8.0-beta00018" />
+		<PackageReference Include="Lucene.Net.Analysis.Kuromoji" Version="4.8.0-beta00018" />
 		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.7" />
 		<PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
 		<PackageReference Include="Serilog.Sinks.Async" Version="2.1.0" />

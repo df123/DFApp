@@ -14,5 +14,6 @@ namespace DFApp.Web.Services.Rss
         /// 语言类型（0=中文，1=英文，2=日文）
         /// </summary>
         public int LanguageType { get; set; }
+        public string Category { get; set; } = string.Empty;
     }
 }

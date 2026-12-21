@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WordTools from "./WordTools.vue";
 import { ref, reactive, computed, onMounted } from "vue";
 import { rssWordSegmentApi } from "@/api/rssWordSegment";
 import { aria2Api } from "@/api/aria2";
@@ -153,6 +154,7 @@ onMounted(() => {
     </div>
 
     <div class="card-body space-y-4">
+      <WordTools @refresh="handleQuery" @select="viewWord" />
       <div class="flex flex-wrap gap-2.5">
         <input
           v-model="queryParams.filter"
@@ -256,7 +258,10 @@ onMounted(() => {
                 </thead>
                 <tbody>
                   <tr v-for="row in tableData" :key="row.id">
-                    <td class="font-medium">{{ row.word }}</td>
+                    <td class="font-medium">
+                      {{ row.word }}
+                      <div v-if="row.partOfSpeech" class="text-xs text-slate-500">{{ row.partOfSpeech }}</div>
+                    </td>
                     <td>
                       <AppBadge :variant="langVariant(row.languageType)">
                         {{ langLabel(row.languageType) }}

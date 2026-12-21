@@ -357,3 +357,5 @@ DFApp.Downloader/logs/
 
 # 彩票中转令牌（部署机各自填写，勿提交）
 DFApp.LotteryProxy/.env
+
+/src/DFApp.Web/App_Data/rss-words/

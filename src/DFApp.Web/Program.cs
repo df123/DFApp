@@ -131,7 +131,14 @@ public class Program
             builder.Services.AddScoped<DFApp.Web.Services.Rss.RssWordSegmentAppService>();
             builder.Services.AddScoped<DFApp.Web.Services.Rss.RssMirrorItemAppService>();
             builder.Services.AddScoped<DFApp.Web.Services.Rss.RssFetchService>();
-            builder.Services.AddScoped<DFApp.Web.Services.Rss.IWordSegmentService, DFApp.Web.Services.Rss.WordSegmentService>();
+            builder.Services.AddSingleton<DFApp.Web.Services.Rss.WordWorkspace>();
+            builder.Services.AddScoped<DFApp.Web.Services.Rss.IWordSegmentService>(s => s.GetRequiredService<DFApp.Web.Services.Rss.WordWorkspace>().Engine);
+            builder.Services.AddScoped<DFApp.Web.Services.Rss.WordRebuildService>();
+            builder.Services.AddScoped<DFApp.Web.Services.Rss.WordTrendService>();
+            builder.Services.AddScoped<ISqlSugarReadOnlyRepository<DFApp.Rss.RssMirrorItem, long>>(s =>
+                new SqlSugarReadOnlyRepository<DFApp.Rss.RssMirrorItem, long>(s.GetRequiredService<TransientDbConnection>().Client));
+            builder.Services.AddScoped<ISqlSugarReadOnlyRepository<DFApp.Rss.RssWordSegment, long>>(s =>
+                new SqlSugarReadOnlyRepository<DFApp.Rss.RssWordSegment, long>(s.GetRequiredService<TransientDbConnection>().Client));
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryResultService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.Simulation.LotterySSQSimulationService>();
@@ -263,6 +270,10 @@ public class Program
                 q.ScheduleJob<Background.LotteryResultJob>(trigger => trigger
                     .WithIdentity("LotteryResultJob-trigger")
                     .WithCronSchedule("0 0 23 * * ?"));
+
+                q.ScheduleJob<Background.WordRebuildJob>(trigger => trigger
+                    .WithIdentity("WordRebuildJob-trigger")
+                    .WithSimpleSchedule(x => x.WithIntervalInSeconds(5).RepeatForever()));
 
                 // RssMirrorFetchJob — 每5分钟执行
                 q.ScheduleJob<Background.RssMirrorFetchJob>(trigger => trigger
