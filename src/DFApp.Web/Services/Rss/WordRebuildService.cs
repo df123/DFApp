@@ -25,6 +25,41 @@ public class WordRebuildService(WordWorkspace workspace, TransientDbConnection d
         return query;
     }
 
+    public async Task<object> QualityAsync()
+    {
+        var titles = await items.GetQueryable().CountAsync();
+        var keywords = WordTrendService.FilterTags(segments.GetQueryable(), false);
+        var totals = await keywords.Clone().GroupBy(s => s.LanguageType).Select(s => new
+        {
+            Language = s.LanguageType,
+            Rows = SqlFunc.AggregateCount(s.Word),
+            Singles = SqlFunc.AggregateSum(SqlFunc.IIF(s.Word.Length == 1, 1, 0))
+        }).ToListAsync();
+        var unique = await keywords.GroupBy(s => s.Word.ToLower()).Select(s => s.Word.ToLower()).CountAsync();
+        return new
+        {
+            Titles = titles, Unique = unique, Rows = totals.Sum(t => t.Rows), Singles = totals.Sum(t => t.Singles),
+            Languages = Enumerable.Range(0, 3).Select(i => totals.FirstOrDefault(t => t.Language == i)?.Rows ?? 0)
+        };
+    }
+
+    public async Task<WordComparison> CompareAsync(WordDictionary draft)
+    {
+        if (draft.Rules == null) throw new BusinessException("缺少词典");
+        var engine = new WordSegmentService(draft.Rules, draft.Filters);
+        var sample = await items.GetQueryable().OrderBy("random()").Take(1000)
+            .Select(i => new RssMirrorItem { Id = i.Id, Title = i.Title }).ToListAsync();
+        var ids = sample.Select(i => i.Id).ToArray();
+        var stored = new System.Collections.Generic.List<RssWordSegment>();
+        foreach (var chunk in ids.Chunk(400))
+        {
+            stored.AddRange(await segments.GetQueryable().Where(s => chunk.Contains(s.RssMirrorItemId))
+                .Select(s => new RssWordSegment { RssMirrorItemId = s.RssMirrorItemId, Word = s.Word,
+                    Count = s.Count, LanguageType = s.LanguageType, PartOfSpeech = s.PartOfSpeech }).ToListAsync());
+        }
+        return WordQuality.Compare(sample, stored, engine);
+    }
+
     public async Task<RebuildState> StartAsync(RebuildRange range)
     {
         if (range.From > range.To || range.To?.Date == DateTime.MaxValue.Date)

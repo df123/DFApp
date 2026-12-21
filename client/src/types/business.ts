@@ -788,6 +788,7 @@ export interface RssWordSegmentWithItemDto {
 
 // 获取RSS分词请求DTO
 export interface GetRssWordSegmentsRequestDto extends PagedRequestDto {
+  tagsOnly?: boolean;
   rssSourceId?: number;
   filter?: string;
   languageType?: number;

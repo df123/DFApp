@@ -715,7 +715,7 @@ GET /api/app/rss-word-segment/statistics
 - `itemCount`: 包含该词的不同条目数量
 - SQLite 按 lower(Word) 分组，内置 lower 仅转换 ASCII 大写字母。每组取最小原文和最小语言编号，累加 Count，并按镜像条目 ID 去重计数。
 - 数据库分别计算分组总数和当前页，默认按总次数降序、分词升序排列。服务日志记录查询耗时（毫秒）。
-- 后端启动时自动在 Transient.db 创建覆盖索引 IX_AppRssWordSegment_Statistics。手动部署可在该库执行 `sql/rss-word-segment-statistics.sql`。
+- 后端启动时自动在 Transient.db 创建覆盖索引 IX_AppRssWordSegment_KeywordStats。手动部署可在该库执行 `sql/rss-word-quality.sql`。
 
 #### 3. 删除指定条目的所有分词
 ```http
@@ -737,11 +737,15 @@ DELETE /api/app/rss-word-segment/by-source/{rssSourceId}
 
 ### 1. 分词服务 (WordSegmentService)
 
-#### 三语分词 v2
+#### 三语分词 V2.1（重建算法版本 3）
 
-标题先做 Unicode NFKC 标准化，识别标题开头的字幕组和词典中的优先词条。按文字片段分别处理，保留中日英混排中的各段。中文使用 Lucene.NET SmartCn，含假名的连续汉字及假名片段使用 Kuromoji 普通模式，英文按字母、数字及词内撇号切分并转小写。纯汉字默认按中文处理，日文专名可用词典指定语言 2。数字和拉丁字母标签沿用英文编号 1。
+标题先做 Unicode NFKC 标准化，识别标题开头的字幕组和词典中的优先词条。按文字片段分别处理，保留中日英混排中的各段。中文使用 Lucene.NET SmartCn，含假名的连续汉字及假名片段使用 Kuromoji 普通模式，英文按字母、数字及词内撇号切分并转小写。纯汉字结合标题假名、简体字和日文特征字判断，日文专名可用词典指定语言 2。数字和拉丁字母标签沿用英文编号 1。
 
 内置规则识别季集、年份、分辨率、来源、编码及字幕等标签，支持 H.265 与 HEVC 等别名归一。词典可自定义类别、标准词、语言和停用词。规则按长度优先匹配，替换只执行一次。每个标题按忽略大小写的词分组，每组一行，Count 等于实际出现次数，PartOfSpeech 保存类别。抓取和重建复用 Rows，每批最多写入 100 行。
+
+默认中、英、日最短词长均为 2，过滤纯数字，保留年份、资源标签和显式词条。日文默认过滤助词、助动词、接续词等语法成分，将动词及形容词还原。词典 filters 中的 chinese、english、japanese 取 1 至 8，dropNumbers、japanesePos、baseForms 为开关。旧词典缺少 filters 时使用默认值，保留用户原有规则。
+
+列表和统计参数 tagsOnly 为 true 时只查资源标签，false 时只查关键词，省略时查全部。趋势榜默认只查关键词，支持 tagsOnly=true。启动时在 Transient.db 执行与 `sql/rss-word-quality.sql` 一致的索引更新，按类别分组统计时可使用包含类别和日期的覆盖索引。
 
 #### 工具接口
 
@@ -750,6 +754,8 @@ DELETE /api/app/rss-word-segment/by-source/{rssSourceId}
 | 方法和路径 | 用途 |
 | --- | --- |
 | GET /dictionary、PUT /dictionary | 读取或提交 revision 和 rules，检测并发编辑，最多 2000 条 |
+| GET /quality | 全库不同关键词数、记录数、单字数、各语言记录数和标题数 |
+| POST /compare | 管理员提交词典草稿，随机抽取最多 1000 个标题，对比库中记录与草稿，返回两组指标、热门词、停用命中和新增空标题数，不写库 |
 | POST /preview | 提交 title，按已保存词典返回词、语言、类别、次数 |
 | GET /ranking | days 取 1、7 或 30，mode 取 hot、growth 或 new，可传 sourceId |
 | GET /history | word 精确匹配，可传 sourceId，返回近 30 天有记录的日期与次数 |

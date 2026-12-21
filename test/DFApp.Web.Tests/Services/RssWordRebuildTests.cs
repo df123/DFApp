@@ -34,6 +34,10 @@ public class RssWordRebuildTests
             var items = new SqlSugarReadOnlyRepository<RssMirrorItem,long>(db);
             var segments = new SqlSugarRepository<RssWordSegment,long>(db);
             var rebuild = new WordRebuildService(workspace, connection, items, segments);
+            var preview = await rebuild.CompareAsync(workspace.Dictionary);
+            Assert.Equal(3, preview.Titles);
+            Assert.Equal(4, preview.After.Rows);
+            Assert.Empty(await segments.GetListAsync());
             var state = await rebuild.StartAsync(new(1,DateTime.Today.AddDays(-1),DateTime.Today));
             Assert.Equal(2, state.Total);
             Assert.Equal("paused", new WordWorkspace(env).State.Status);
@@ -43,6 +47,10 @@ public class RssWordRebuildTests
             Assert.Equal("completed", workspace.State.Status);
             await rebuild.BatchAsync(await rebuild.StartAsync(new(1)));
             Assert.Equal(3, (await segments.GetListAsync()).Count);
+            var summary = System.Text.Json.JsonSerializer.SerializeToElement(await rebuild.QualityAsync());
+            Assert.Equal(2, summary.GetProperty("Unique").GetInt32());
+            Assert.Equal(3, summary.GetProperty("Rows").GetInt32());
+            Assert.Equal(0, summary.GetProperty("Singles").GetInt32());
             db.Ado.ExecuteCommand("""
                 CREATE TRIGGER BlockInsert BEFORE INSERT ON AppRssWordSegment
                 BEGIN SELECT RAISE(ABORT, '写入失败'); END;
@@ -56,6 +64,7 @@ public class RssWordRebuildTests
             Assert.Throws<DFApp.Web.Infrastructure.BusinessException>(() => workspace.Control("resume"));
             using var cache = new MemoryCache(new MemoryCacheOptions());
             var trends = new WordTrendService(new SqlSugarReadOnlyRepository<RssWordSegment,long>(db), cache);
+            Assert.Empty(await trends.RankAsync(1, "hot", 1, true));
             var hot = await trends.RankAsync(1, "hot", 1);
             Assert.Equal(2, hot[0].Current);
             Assert.Equal(1, hot[0].Previous);

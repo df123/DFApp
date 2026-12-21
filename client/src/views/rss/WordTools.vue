@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from "vue";
+import { computed, watch, onUnmounted, ref } from "vue";
 import dayjs from "dayjs";
-import { wordTools, type Token, type Dictionary, type Rank, type Rebuild } from "@/api/rssWordTools";
+import { wordTools, type Comparison, type Token, type Dictionary, type Rank, type Rebuild } from "@/api/rssWordTools";
 import rssSourceApi from "@/api/rssSource";
 import { authStore, hasPerms } from "@/stores/auth";
 import { toast, extractErrorMessage } from "@/utils/toast";
 
-const emit = defineEmits<{ refresh: []; select: [word: string] }>();
-const tabs = ["分词测试", "词典管理", "热门与趋势", "历史重建"];
+const emit = defineEmits<{ refresh: []; select: [word: string, tagsOnly: boolean] }>();
+const tabs = ["分词测试", "词典管理", "热门与趋势", "历史重建", "分词质量"];
 const languages = ["中文", "英文", "日文"];
 const editable = computed(() => hasPerms("DFApp.Rss.Update") && authStore.roles.some(r => r.toLowerCase() === "admin"));
 const tab = ref("");
@@ -16,6 +16,29 @@ const title = ref("流浪地球 The Wandering Earth 日本語を勉強する S02
 const tokens = ref<Token[]>();
 const dictionary = ref<Dictionary>();
 const search = ref("");
+const tagsOnly = ref(false);
+const quality = ref<Awaited<ReturnType<typeof wordTools.quality>>>();
+const comparison = ref<Comparison>();
+const lengths = ["chinese", "english", "japanese"] as const;
+const variants = ["before", "after"] as const;
+watch(dictionary, () => { comparison.value = undefined; }, { deep: true });
+function percent(n: number, total: number) {
+  return ((100 * n) / (total || 1)).toFixed(1) + "%";
+}
+async function stopWord(word: string) {
+  await run(async () => {
+    if (!dictionary.value) dictionary.value = await wordTools.dictionary();
+    const rules = dictionary.value.rules;
+    const existing = rules.find(r => r.word.toLowerCase() === word.toLowerCase());
+    if (existing) existing.stop = true;
+    else rules.unshift({ word, stop: true, languageType: null });
+    clearTimeout(timer);
+    tab.value = tabs[1];
+    search.value = word;
+    toast.success("已加入停用词草稿，请确认并保存。历史记录需重建后更新。");
+  });
+}
+defineExpose({ editable, stopWord });
 const visible = computed(() => dictionary.value?.rules.filter(r =>
   !r.word || r.word.toLowerCase().includes(search.value.toLowerCase())).slice(0, 50));
 const sources = ref<{ id: number; name: string }[]>([]);
@@ -48,6 +71,7 @@ async function open(name: string) {
   clearTimeout(timer);
   await run(async () => {
     if (tab.value === tabs[1] && !dictionary.value) dictionary.value = await wordTools.dictionary();
+    if (tab.value === tabs[4]) quality.value = await wordTools.quality();
     if (tab.value === tabs[3]) update(await wordTools.status());
     if ([tabs[2], tabs[3]].includes(tab.value) && !sources.value.length)
       sources.value = (await rssSourceApi.getList({ pageSize: 1000 })).items;
@@ -86,7 +110,7 @@ async function upload(event: Event) {
 async function rank() {
   bars.value = [];
   ranks.value = undefined;
-  ranks.value = await wordTools.ranking(days.value, mode.value, sourceId.value);
+  ranks.value = await wordTools.ranking(days.value, mode.value, tagsOnly.value, sourceId.value);
 }
 
 async function history(word: string) {
@@ -132,6 +156,23 @@ async function control(action: "pause" | "resume") {
     </div>
     <fieldset v-if="tab" :disabled="busy" class="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
       <p v-if="busy" role="status">正在处理…</p>
+      <div v-if="tab === tabs[4] && quality" class="space-y-2">
+        <p>全库 {{ quality.titles }} 个标题 · 不含资源标签</p>
+        <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <div v-for="(value, label) in {
+            不同关键词: quality.unique, 关键词记录: quality.rows,
+            单字占比: percent(quality.singles, quality.rows),
+            每标题平均词数: (quality.rows / (quality.titles || 1)).toFixed(1)
+          }" :key="label" class="rounded-lg border border-slate-200 bg-white p-3">
+            <div class="text-xs text-slate-500">{{ label }}</div>
+            <strong class="text-lg">{{ value.toLocaleString() }}</strong>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <span v-for="(n, i) in quality.languages" :key="i">{{ languages[i] }} {{ percent(n, quality.rows) }}</span>
+        </div>
+        <p class="text-xs text-slate-500">在词典管理中抽样，可查看停用词过滤次数及新旧热门词对比。</p>
+      </div>
       <template v-if="tab === tabs[0]">
         <textarea v-model="title" class="input w-full" rows="2" maxlength="2048" aria-label="测试标题" />
         <button class="btn btn-primary" @click="run(async () => { tokens = await wordTools.preview(title); })">测试已保存的规则</button>
@@ -144,6 +185,34 @@ async function control(action: "pause" | "resume") {
         </div>
       </template>
       <template v-if="tab === tabs[1] && dictionary">
+        <fieldset v-if="dictionary.filters" class="space-y-2" :disabled="!editable">
+          <legend class="font-semibold">最短词长 · 自定义词与资源标签不受限制</legend>
+          <div class="flex flex-wrap items-center gap-3">
+            <label v-for="(key, i) in lengths" :key="key">{{ languages[i] }}
+              <select v-model="dictionary.filters[key]" class="select w-20">
+                <option v-for="n in 8" :key="n" :value="n">{{ n }}</option>
+              </select>
+            </label>
+            <label><input v-model="dictionary.filters.dropNumbers" type="checkbox" /> 过滤纯数字（保留年份）</label>
+            <label><input v-model="dictionary.filters.japanesePos" type="checkbox" /> 过滤日语助词等语法词</label>
+            <label><input v-model="dictionary.filters.baseForms" type="checkbox" /> 日语动词和形容词还原</label>
+          </div>
+        </fieldset>
+        <button v-if="editable" class="btn btn-secondary" @click="run(async () => { if (dictionary) comparison = await wordTools.compare(dictionary); })">
+          随机抽样对比草稿（最多 1000 条）
+        </button>
+        <div v-if="comparison" class="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+          <p>同一批 {{ comparison.titles }} 个标题，草稿过滤停用词 {{ comparison.stopped }} 次，新增空结果 {{ comparison.lost }} 个。关键词统计不含资源标签。</p>
+          <div class="grid gap-3 md:grid-cols-2">
+            <div v-for="key in variants" :key="key" class="min-w-0 space-y-1">
+              <strong>{{ key === "before" ? "当前库" : "词典草稿" }}</strong>
+              <p>{{ comparison[key].unique }} 个不同关键词 · {{ comparison[key].rows }} 条记录 · 单字 {{ percent(comparison[key].singles, comparison[key].rows) }}</p>
+              <p>每标题 {{ (comparison[key].rows / (comparison.titles || 1)).toFixed(1) }} 个词 · 标签 {{ comparison[key].tags }} 条 · 空结果 {{ comparison[key].empty }}</p>
+              <div class="flex gap-2"><span v-for="(n,i) in comparison[key].languages" :key="i">{{ languages[i] }} {{ percent(n, comparison[key].rows) }}</span></div>
+              <p class="break-all text-xs leading-5 text-slate-600">热门词 · {{ comparison[key].top.join(" / ") }}</p>
+            </div>
+          </div>
+        </div>
         <p>词典 v{{ dictionary.revision }} · 共 {{ dictionary.rules.length }} 条。显示前 50 个匹配项。标准词留空可保留原词，勾选停用可过滤该词。</p>
         <div class="flex flex-wrap items-center gap-2">
           <input v-model="search" class="input max-w-xs" placeholder="查找词条" />
@@ -173,6 +242,9 @@ async function control(action: "pause" | "resume") {
       </select>
       <template v-if="tab === tabs[2]">
         <div class="flex flex-wrap items-center gap-2">
+          <select v-model="tagsOnly" class="select w-32" aria-label="趋势范围" @change="run(rank)">
+            <option :value="false">关键词</option><option :value="true">资源标签</option>
+          </select>
           <select v-model="days" class="select w-28" aria-label="周期" @change="run(rank)">
             <option :value="1">今天</option><option :value="7">近 7 天</option><option :value="30">近 30 天</option>
           </select>
@@ -190,7 +262,7 @@ async function control(action: "pause" | "resume") {
         <div class="flex flex-wrap gap-2">
           <input v-model="keyword" class="input max-w-xs" placeholder="输入完整分词" @input="bars=[]" @keyup.enter="run(() => history(keyword))" />
           <button class="btn btn-primary" @click="run(() => history(keyword))">查询趋势</button>
-          <button v-if="keyword" class="btn btn-secondary" @click="emit('select', keyword)">查看详情</button>
+          <button v-if="keyword" class="btn btn-secondary" @click="emit('select', keyword, tagsOnly)">查看详情</button>
         </div>
         <div v-if="bars.length" class="rounded-lg bg-white p-3">
           <p>{{ keyword }} · 近 30 天共 {{ bars.reduce((n,b) => n+b.count,0) }} 次</p>

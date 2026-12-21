@@ -15,6 +15,7 @@ import AppLoading from "@/components/ui/AppLoading.vue";
 import { toast, extractErrorMessage } from "@/utils/toast";
 
 const queryParams = reactive<GetRssWordSegmentsRequestDto>({
+  tagsOnly: false,
   filter: "",
   languageType: undefined,
   pageIndex: 1,
@@ -33,6 +34,8 @@ const statisticsData = ref<WordSegmentStatisticsDto[]>([]);
 const statisticsLoading = ref(false);
 const statisticsPagination = reactive({ page: 1, pageSize: 50, total: 0 });
 
+const scope = computed(() => queryParams.tagsOnly == null ? "全部分词" : queryParams.tagsOnly ? "资源标签" : "关键词");
+const tools = ref<InstanceType<typeof WordTools>>();
 const filterDescription = computed(() => {
   if (queryParams.word) {
     return `正在查看分词：“${queryParams.word}”（精确匹配，共 ${pagination.total} 条记录）`;
@@ -49,13 +52,14 @@ const filterDescription = computed(() => {
           : "日文";
     return `筛选语言：${lang}（统计 ${statisticsPagination.total} 个，详情 ${pagination.total} 条）`;
   }
-  return `显示全部分词（统计 ${statisticsPagination.total} 个，详情 ${pagination.total} 条）`;
+  return `显示${scope.value}（统计 ${statisticsPagination.total} 个，详情 ${pagination.total} 条）`;
 });
 
 async function loadStatistics() {
   statisticsLoading.value = true;
   try {
     const result = await rssWordSegmentApi.getStatistics({
+      tagsOnly: queryParams.tagsOnly,
       pageIndex: statisticsPagination.page,
       pageSize: statisticsPagination.pageSize,
       filter: queryParams.filter,
@@ -98,11 +102,21 @@ function handleReset() {
   queryParams.filter = "";
   queryParams.languageType = undefined;
   queryParams.word = "";
+  queryParams.tagsOnly = false;
   queryParams.sorting = "";
   pagination.page = 1;
   statisticsPagination.page = 1;
   loadTableData();
   loadStatistics();
+}
+
+function selectTrend(word: string, tagsOnly: boolean) {
+  queryParams.tagsOnly = tagsOnly;
+  queryParams.languageType = undefined;
+  queryParams.filter = "";
+  statisticsPagination.page = 1;
+  loadStatistics();
+  viewWord(word);
 }
 
 function viewWord(word: string) {
@@ -154,8 +168,13 @@ onMounted(() => {
     </div>
 
     <div class="card-body space-y-4">
-      <WordTools @refresh="handleQuery" @select="viewWord" />
+      <WordTools ref="tools" @refresh="handleQuery" @select="selectTrend" />
       <div class="flex flex-wrap gap-2.5">
+        <select v-model="queryParams.tagsOnly" class="select w-32" aria-label="分词范围" @change="handleQuery">
+          <option :value="false">关键词</option>
+          <option :value="true">资源标签</option>
+          <option :value="undefined">全部分词</option>
+        </select>
         <input
           v-model="queryParams.filter"
           type="text"
@@ -189,7 +208,7 @@ onMounted(() => {
 
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div class="space-y-3 lg:col-span-5">
-          <h2 class="text-sm font-semibold text-slate-800">全部分词统计</h2>
+          <h2 class="text-sm font-semibold text-slate-800">{{ scope }}统计</h2>
           <AppLoading v-if="statisticsLoading" />
           <AppEmpty v-else-if="statisticsData.length === 0" />
           <template v-else>
@@ -224,6 +243,7 @@ onMounted(() => {
                       >
                         查看
                       </button>
+                      <button v-if="tools?.editable" class="btn-link ml-2" @click="tools?.stopWord(row.word)">停用</button>
                     </td>
                   </tr>
                 </tbody>

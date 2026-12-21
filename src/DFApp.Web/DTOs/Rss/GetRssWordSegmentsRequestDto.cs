@@ -26,5 +26,7 @@ namespace DFApp.Web.DTOs.Rss
         /// 分词文本（精确匹配）
         /// </summary>
         public string? Word { get; set; }
+
+        public bool? TagsOnly { get; set; }
     }
 }

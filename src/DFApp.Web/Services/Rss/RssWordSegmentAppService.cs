@@ -152,7 +152,7 @@ public class RssWordSegmentAppService : AppServiceBase
             query = query.Where(x => x.Word.ToLower() == input.Word.ToLower());
         }
 
-        return query;
+        return WordTrendService.FilterTags(query, input.TagsOnly);
     }
 
     /// <summary>

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace DFApp.Web.Services.Rss;
 
-public record WordDictionary(int Revision, WordRule[] Rules);
+public record WordDictionary(int Revision, WordRule[] Rules, WordFilters? Filters = null);
 public record RebuildRange(long? SourceId = null, DateTime? From = null, DateTime? To = null);
 public record RebuildState(string Status = "idle", long Cursor = 0, long Last = 0, int Done = 0,
     int Total = 0, RebuildRange? Range = null, int Version = WordSegmentService.Version, int Revision = 0);
@@ -23,7 +23,8 @@ public sealed class WordWorkspace
     {
         directory = Path.Combine(environment.ContentRootPath, "App_Data", "rss-words");
         dictionary = Load<WordDictionary>("dictionary") ?? new(0, WordSegmentService.Defaults);
-        engine = new(dictionary.Rules);
+        dictionary = dictionary with { Filters = dictionary.Filters ?? new() };
+        engine = new(dictionary.Rules, dictionary.Filters);
         state = Load<RebuildState>("rebuild") ?? new();
         if (state.Status == "running") state = state with { Status = "paused" };
     }
@@ -50,7 +51,7 @@ public sealed class WordWorkspace
     public WordDictionary Save(WordDictionary input)
     {
         if (input.Rules == null) throw new BusinessException("缺少规则列表");
-        var next = new WordSegmentService(input.Rules);
+        var next = new WordSegmentService(input.Rules, input.Filters);
         lock (gate)
         {
             if (state.Status == "running") throw new BusinessException("请先暂停重建");

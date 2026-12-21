@@ -18,6 +18,13 @@ public class RssWordToolsController(ICurrentUser user, IPermissionChecker checke
     [HttpPut("dictionary"), Permission(DFAppPermissions.Rss.Update), Authorize(Roles = "admin")]
     public IActionResult Save([FromBody] WordDictionary input) => Success(workspace.Save(input));
 
+    [HttpGet("quality"), Permission(DFAppPermissions.Rss.Default)]
+    public async Task<IActionResult> Quality() => Success(await rebuild.QualityAsync());
+
+    [HttpPost("compare"), Permission(DFAppPermissions.Rss.Default), Authorize(Roles = "admin")]
+    public async Task<IActionResult> Compare([FromBody] WordDictionary draft) =>
+        Success(await rebuild.CompareAsync(draft));
+
     public record Sample(string Title);
 
     [HttpPost("preview"), Permission(DFAppPermissions.Rss.Default)]
@@ -39,8 +46,8 @@ public class RssWordToolsController(ICurrentUser user, IPermissionChecker checke
     public IActionResult Control(string actionName) => Success(workspace.Control(actionName));
 
     [HttpGet("ranking"), Permission(DFAppPermissions.Rss.Default)]
-    public async Task<IActionResult> Ranking(int days, string mode, long? sourceId) =>
-        Success(await trends.RankAsync(days, mode, sourceId));
+    public async Task<IActionResult> Ranking(int days, string mode, long? sourceId, bool tagsOnly = false) =>
+        Success(await trends.RankAsync(days, mode, sourceId, tagsOnly));
 
     [HttpGet("history"), Permission(DFAppPermissions.Rss.Default)]
     public async Task<IActionResult> History(string word, long? sourceId) =>

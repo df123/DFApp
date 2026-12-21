@@ -19,6 +19,17 @@ public class TrendRow
 
 public class WordTrendService(ISqlSugarReadOnlyRepository<RssWordSegment, long> segments, IMemoryCache cache)
 {
+    internal static ISugarQueryable<RssWordSegment> FilterTags(ISugarQueryable<RssWordSegment> query, bool? tagsOnly)
+    {
+        var tags = WordSegmentService.Tags;
+        return tagsOnly switch
+        {
+            true => query.Where(s => tags.Contains(s.PartOfSpeech)),
+            false => query.Where(s => s.PartOfSpeech == null || !tags.Contains(s.PartOfSpeech)),
+            null => query
+        };
+    }
+
     private ISugarQueryable<RssWordSegment> Query(long? sourceId)
     {
         var query = segments.GetQueryable();
@@ -28,15 +39,15 @@ public class WordTrendService(ISqlSugarReadOnlyRepository<RssWordSegment, long> 
         return query;
     }
 
-    public async Task<List<TrendRow>> RankAsync(int days, string mode, long? sourceId)
+    public async Task<List<TrendRow>> RankAsync(int days, string mode, long? sourceId, bool tagsOnly = false)
     {
         if (days is not (1 or 7 or 30) || mode is not ("hot" or "new" or "growth"))
             throw new BusinessException("不支持的趋势条件");
         var start = DateTime.Today.AddDays(1 - days);
         var previous = start.AddDays(-days);
-        var key = ("rss-ranking", start, days, mode, sourceId);
+        var key = ("rss-ranking", start, days, mode, sourceId, tagsOnly);
         if (cache.TryGetValue(key, out List<TrendRow>? cached)) return cached!;
-        var query = Query(sourceId);
+        var query = FilterTags(Query(sourceId), tagsOnly);
         if (mode != "new") query = query.Where(s => s.CreationTime >= previous);
         var grouped = query.GroupBy(s => s.Word.ToLower()).Select(s => new TrendRow
         {

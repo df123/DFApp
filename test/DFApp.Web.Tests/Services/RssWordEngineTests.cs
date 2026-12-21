@@ -44,4 +44,30 @@ public class RssWordEngineTests
         Assert.Contains(rows, r => r.Word == "rss" && r.Count == 3);
         Assert.Contains(rows, r => r.Word == "HEVC" && r.Count == 2);
     }
+
+    [Fact]
+    public void FiltersGrammarAndKeepsVerbBaseForms()
+    {
+        var engine = new WordSegmentService(WordSegmentService.Defaults);
+        var words = engine.Segment("で て た な 中 と し 大 人 女 X 123 720P 2026 走った 昨日は映画を見ました");
+        Assert.All(words, t => Assert.True(t.Word.Length > 1));
+        Assert.DoesNotContain(words, t => t.Word is "123" or "まし" or "ました");
+        Assert.Contains(words, t => t.Word == "走る");
+        Assert.Contains(words, t => t.Word == "見る");
+        Assert.Contains(words, t => t.Word == "720P" && t.Category == "分辨率");
+        Assert.Contains(words, t => t.Word == "2026" && t.Category == "年份");
+    }
+
+    [Fact]
+    public void OptionsAndProtectedTermsTakePrecedence()
+    {
+        var engine = new WordSegmentService([new("X"), new("cat", Stop:true)],
+            new(English:4, Japanese:1, DropNumbers:false));
+        var words = engine.Segment("X RSS cat Hello 1234 東京 は テスト");
+        Assert.DoesNotContain(words, t => t.Word is "rss" or "は" or "cat");
+        Assert.Contains(words, t => t.Word == "X");
+        Assert.Contains(words, t => t.Word == "1234");
+        Assert.Contains(words, t => t.Word == "東京" && t.LanguageType == 2);
+        Assert.Throws<DFApp.Web.Infrastructure.BusinessException>(() => new WordSegmentService([], new(Chinese:0)));
+    }
 }
