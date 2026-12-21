@@ -98,7 +98,7 @@ CREATE TABLE "AppRssSources" (
     "MaxItems" INTEGER NOT NULL,                    -- 最大抓取条目数
     "Query" TEXT,                                  -- 搜索关键词（用于过滤）
     "LastFetchTime" TEXT,                          -- 最后抓取时间
-    "FetchStatus" INTEGER NOT NULL DEFAULT 0,      -- 抓取状态（0=正常, 1=抓取中, 2=失败）
+    "FetchStatus" INTEGER NOT NULL DEFAULT 0,      -- 抓取状态（0=未开始, 1=成功, 2=失败）
     "ErrorMessage" TEXT,                           -- 错误信息
     "Remark" TEXT,                                 -- 备注
     "ExtraProperties" TEXT NOT NULL DEFAULT '',    -- 额外属性（JSON）
@@ -183,6 +183,7 @@ CREATE INDEX "IX_AppRssWordSegments_LanguageType" ON "AppRssWordSegments" ("Lang
   共享同一个独立库 client
 - 抓取事务：`RssMirrorFetchJob` 中 HTTP 抓取/解析在事务外执行，独立库事务只包裹
   "查重 + 插条目 + 插分词"，提交后再更新主库的 RssSource 抓取状态
+- 出站连接韧性：`SsrfGuard.CreateGuardedHandler()` 启用响应自动解压（`DecompressionMethods.All`），建连时将允许的公网 IP 按 IPv4/IPv6 交错排序并为单 IP 设置 5 秒独立超时，避免单地址族异常（如不可达 IPv6）耗尽 60 秒请求超时；RSS 抓取统一携带常规 `User-Agent`
 - 两库之间无 SQL JOIN（所有关联查询通过内存 ID 列表连接），拆库不影响现有查询
 
 **主库回收空间**：部署新版并确认启动正常后，对主库执行
@@ -453,7 +454,7 @@ GET /api/app/rss-source
       "fetchIntervalMinutes": 5,
       "maxItems": 50,
       "lastFetchTime": "2026-01-14T10:30:00Z",
-      "fetchStatus": 0,
+      "fetchStatus": 1,
       "creationTime": "2026-01-14T08:00:00Z"
     }
   ]
@@ -894,7 +895,7 @@ private async Task FetchRssSource(RssSource source)
             // 5. 更新RSS源状态（重新获取以避免并发问题）
             var currentSource = await _rssSourceRepository.GetAsync(source.Id);
             currentSource.LastFetchTime = DateTime.Now;
-            currentSource.FetchStatus = 0;  // 成功
+            currentSource.FetchStatus = 1;  // 成功
             currentSource.ErrorMessage = null;
             await _rssSourceRepository.UpdateAsync(currentSource);
 

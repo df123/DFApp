@@ -91,6 +91,8 @@ public class RssFetchService : AppServiceBase
 
             // 创建HTTP客户端
             using var client = new HttpClient(handler);
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(SsrfGuard.DefaultUserAgent);
 
             _logger.LogInformation("发送HTTP请求...");
 

@@ -22,6 +22,12 @@ public static class SsrfGuard
 {
     private static readonly ConcurrentDictionary<string, (DateTime ExpiresAt, bool Blocked)> DnsCache = new();
     private static readonly TimeSpan DnsCacheTtl = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan PerAddressConnectTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// 出站抓取使用的默认 User-Agent，避免空 UA 触发部分站点/CDN 限流
+    /// </summary>
+    public const string DefaultUserAgent = "Mozilla/5.0 (compatible; DFApp-RSS/1.0)";
 
     /// <summary>
     /// 校验用户提供的 URL 并返回解析结果，不满足则抛出异常
@@ -61,13 +67,14 @@ public static class SsrfGuard
 
     /// <summary>
     /// 创建受防护的 HTTP 处理器：关闭自动重定向（由 SafeGetAsync 逐跳校验后跟随），
-    /// 连接建立时对实际 IP 做最终判定。
+    /// 启用响应自动解压，连接建立时对实际 IP 做最终判定。
     /// </summary>
     public static SocketsHttpHandler CreateGuardedHandler()
     {
         return new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All,
             ConnectCallback = (context, ct) => ConnectValidatedAsync(context, ct)
         };
     }
@@ -126,10 +133,7 @@ public static class SsrfGuard
             throw new InvalidOperationException($"目标主机无法解析: {endpoint.Host}", ex);
         }
 
-        var candidates = addresses
-            .Where(a => !IsBlockedAddress(a))
-            .Distinct()
-            .ToArray();
+        var candidates = OrderCandidates(addresses);
 
         if (candidates.Length == 0)
         {
@@ -139,20 +143,62 @@ public static class SsrfGuard
         Exception? lastError = null;
         foreach (var address in candidates)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // 为单个 IP 建连设置独立超时，避免某个不可达地址（如失效 IPv6 或黑洞节点）耗尽整个请求超时
+            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attemptCts.CancelAfter(PerAddressConnectTimeout);
+
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
             {
-                await socket.ConnectAsync(address, endpoint.Port, cancellationToken);
+                await socket.ConnectAsync(address, endpoint.Port, attemptCts.Token);
                 return new NetworkStream(socket, ownsSocket: true);
             }
-            catch (Exception ex)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                lastError = new TimeoutException(
+                    $"连接目标主机 {endpoint.Host} ({address}) 超时（{PerAddressConnectTimeout.TotalSeconds:0}s）", ex);
+                socket.Dispose();
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 lastError = ex;
                 socket.Dispose();
             }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
         }
 
         throw lastError ?? new InvalidOperationException($"无法连接目标主机: {endpoint.Host}");
+    }
+
+    /// <summary>
+    /// 过滤内网/保留地址并按 IPv4 与 IPv6 交错排序（IPv4 优先），
+    /// 避免单地址族异常（如主机存在不可达 IPv6）时连续耗费多次连接超时
+    /// </summary>
+    public static IPAddress[] OrderCandidates(IEnumerable<IPAddress> addresses)
+    {
+        var allowed = addresses
+            .Where(a => !IsBlockedAddress(a))
+            .Distinct()
+            .ToArray();
+
+        var ipv4 = allowed.Where(a => a.AddressFamily == AddressFamily.InterNetwork).ToArray();
+        var ipv6 = allowed.Where(a => a.AddressFamily == AddressFamily.InterNetworkV6).ToArray();
+
+        var ordered = new List<IPAddress>(allowed.Length);
+        var max = Math.Max(ipv4.Length, ipv6.Length);
+        for (var i = 0; i < max; i++)
+        {
+            if (i < ipv4.Length) ordered.Add(ipv4[i]);
+            if (i < ipv6.Length) ordered.Add(ipv6[i]);
+        }
+
+        return ordered.ToArray();
     }
 
     private static bool ResolveBlocked(string host)

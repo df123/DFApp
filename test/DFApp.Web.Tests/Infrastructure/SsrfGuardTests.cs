@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using DFApp.Web.Infrastructure;
 using FluentAssertions;
 using Xunit;
@@ -83,5 +84,49 @@ public class SsrfGuardTests
     {
         var uri = SsrfGuard.EnsureAllowed(url);
         uri.ToString().Should().Be(url);
+    }
+
+    [Fact]
+    public void OrderCandidates_ShouldFilterBlockedAndInterleaveIpv4First()
+    {
+        var input = new[]
+        {
+            IPAddress.Parse("2606:4700:20::ac43:620f"),
+            IPAddress.Parse("2606:4700:20::6819:3e6a"),
+            IPAddress.Parse("127.0.0.1"),
+            IPAddress.Parse("::1"),
+            IPAddress.Parse("104.25.62.106"),
+            IPAddress.Parse("172.67.98.15"),
+            IPAddress.Parse("104.25.62.106"),
+            IPAddress.Parse("10.0.0.1")
+        };
+
+        var result = SsrfGuard.OrderCandidates(input);
+
+        result.Should().Equal(
+            IPAddress.Parse("104.25.62.106"),
+            IPAddress.Parse("2606:4700:20::ac43:620f"),
+            IPAddress.Parse("172.67.98.15"),
+            IPAddress.Parse("2606:4700:20::6819:3e6a"));
+    }
+
+    [Fact]
+    public void CreateGuardedHandler_ShouldDisableAutoRedirectAndEnableDecompression()
+    {
+        using var handler = SsrfGuard.CreateGuardedHandler();
+
+        handler.AllowAutoRedirect.Should().BeFalse();
+        handler.AutomaticDecompression.Should().Be(DecompressionMethods.All);
+    }
+
+    [Fact]
+    public void DefaultUserAgent_ShouldBeValidHeaderValue()
+    {
+        using var client = new HttpClient();
+
+        var act = () => client.DefaultRequestHeaders.UserAgent.ParseAdd(SsrfGuard.DefaultUserAgent);
+
+        act.Should().NotThrow();
+        client.DefaultRequestHeaders.UserAgent.ToString().Should().NotBeNullOrWhiteSpace();
     }
 }

@@ -97,6 +97,7 @@ namespace DFApp.Web.Background
 
                 using var client = new HttpClient(handler);
                 client.Timeout = TimeSpan.FromSeconds(60);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(SsrfGuard.DefaultUserAgent);
 
                 // 构建请求URL
                 string requestUrl = source.Url;

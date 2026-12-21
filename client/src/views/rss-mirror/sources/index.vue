@@ -220,23 +220,32 @@ onMounted(() => {
                   {{ formatDateTime(row.lastFetchTime) }}
                 </td>
                 <td>
-                  <AppBadge
-                    :variant="
-                      row.fetchStatus === 0
-                        ? 'success'
-                        : row.fetchStatus === 1
-                          ? 'warning'
-                          : 'danger'
-                    "
-                  >
-                    {{
-                      row.fetchStatus === 0
-                        ? "正常"
-                        : row.fetchStatus === 1
-                          ? "抓取中"
-                          : "失败"
-                    }}
-                  </AppBadge>
+                  <div class="space-y-1">
+                    <AppBadge
+                      :variant="
+                        row.fetchStatus === 1
+                          ? 'success'
+                          : row.fetchStatus === 2
+                            ? 'danger'
+                            : 'neutral'
+                      "
+                    >
+                      {{
+                        row.fetchStatus === 1
+                          ? "成功"
+                          : row.fetchStatus === 2
+                            ? "失败"
+                            : "未开始"
+                      }}
+                    </AppBadge>
+                    <p
+                      v-if="row.fetchStatus === 2 && row.errorMessage"
+                      class="max-w-xs truncate text-xs text-rose-600"
+                      :title="row.errorMessage"
+                    >
+                      {{ row.errorMessage }}
+                    </p>
+                  </div>
                 </td>
                 <td class="whitespace-nowrap text-right">
                   <button

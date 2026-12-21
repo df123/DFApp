@@ -424,7 +424,7 @@ export interface RssSourceDto {
   maxItems: number; // 最大条目数
   query?: string; // 搜索关键词
   lastFetchTime?: string; // 最后抓取时间（ISO 8601）
-  fetchStatus: number; // 抓取状态（0=正常, 1=抓取中, 2=失败）
+  fetchStatus: number; // 抓取状态（0=未开始, 1=成功, 2=失败）
   errorMessage?: string; // 错误信息
   remark?: string; // 备注
   creationTime: string; // 创建时间（ISO 8601）
@@ -595,11 +595,9 @@ export interface WordSegmentStatisticsDto {
         </el-table-column>
         <el-table-column label="抓取状态">
           <template #default="{ row }">
-            <el-tag v-if="row.fetchStatus === 0" type="success">正常</el-tag>
-            <el-tag v-else-if="row.fetchStatus === 1" type="warning"
-              >抓取中</el-tag
-            >
-            <el-tag v-else type="danger">失败</el-tag>
+            <el-tag v-if="row.fetchStatus === 1" type="success">成功</el-tag>
+            <el-tag v-else-if="row.fetchStatus === 2" type="danger">失败</el-tag>
+            <el-tag v-else type="info">未开始</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作">
