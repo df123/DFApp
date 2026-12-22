@@ -21,12 +21,14 @@ namespace DFApp.Web.Services.Media;
 /// <summary>
 /// 媒体信息服务
 /// </summary>
+[OwnerCheckDisabledForSharedData]
 public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, CreateUpdateMediaInfoDto, CreateUpdateMediaInfoDto>
 {
     /// <summary>
-    /// 该模块记录按创建者隔离：非管理员只能访问自己创建的记录
+    /// 媒体库由后台 Telegram 监听服务全局共享采集（CreatorId 为 null），
+    /// 访问控制由 Controller 层 DFApp.Medias.* 权限保证
     /// </summary>
-    protected override bool RequireOwnerCheck => true;
+    protected override bool RequireOwnerCheck => false;
 
     private readonly MediaMapper _mapper = new();
     private readonly IConfigurationInfoRepository _configRepository;
@@ -317,26 +319,39 @@ public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, C
     }
 
     /// <summary>
-    /// 解析下载用的绝对路径：相对路径按媒体根目录补全，最终路径必须位于根目录内
-    /// （纵深防御：即使历史记录中的路径被污染，也无法越出媒体根目录读取任意文件）
+    /// 解析下载与删除用的绝对路径：经媒体目录白名单围栏校验，
+    /// 防止被污染的记录越出允许目录读写任意文件
     /// </summary>
     public async Task<string> ResolveMediaFilePathAsync(string savePath)
     {
-        return MediaPathGuard.ResolveContainedPath(await GetMediaRootPathAsync(), savePath);
+        return MediaPathGuard.ResolveContainedPath(await GetAllowedMediaRootsAsync(), savePath);
     }
 
     /// <summary>
-    /// 读取媒体存储根目录（SaveDrive 配置）
+    /// 获取允许访问的媒体根目录白名单（忽略模块名，兼容历史配置）
+    /// </summary>
+    private async Task<List<string>> GetAllowedMediaRootsAsync()
+    {
+        var photoPrefix = await GetConfigurationValueAsync("SavePhotoPathPrefix");
+        var videoPrefix = await GetConfigurationValueAsync("SaveVideoPathPrefix");
+        var replacePrefix = await GetConfigurationValueAsync("ReplaceUrlPrefix");
+        var saveDrive = await GetConfigurationValueAsync("SaveDrive");
+
+        return MediaPathGuard.BuildAllowedRoots(photoPrefix, videoPrefix, replacePrefix, saveDrive);
+    }
+
+    /// <summary>
+    /// 读取媒体存储根目录（优先取已配置的媒体目录前缀，缺省回退 SaveDrive）
     /// </summary>
     private async Task<string> GetMediaRootPathAsync()
     {
-        var root = await GetConfigurationValueAsync("SaveDrive");
-        if (string.IsNullOrWhiteSpace(root))
+        var roots = await GetAllowedMediaRootsAsync();
+        if (roots.Count == 0)
         {
             throw new BusinessException("媒体存储根目录（SaveDrive）未配置");
         }
 
-        return Path.GetFullPath(root.Trim());
+        return roots[0];
     }
 
     /// <summary>

@@ -86,3 +86,10 @@
 - **核心行为**：
   - `ListenTelegramService`：新媒体下载完成且 `cc` 可用空间 `< TriggerFreeSpaceMB` 时，在推送 `DownloadCompleted` 之前先转存 `ia`、更新 `SavePath` 并删本地，避免下载器竞态 404；空间极端不足清理旧文件时也优先溢流未保护的本地旧文件至 `ia`，失败才回退删除。
   - `MediaInfoService` / `ExternalLinkService` / `MediaInfoController`：自动按 `ia://` 拼接 `downia` 下载链接（`/download` 直接 `Redirect`），并在 `DELETE /file`、`cleanup-retrieved-files`、外链移除时同步删除 `ia` 上对应文件。
+
+## 十、2026-12-22 修复：共享媒体库归属校验与相对路径围栏
+
+- **背景**：`dfapp-download` 非管理员账号在拉取、回写标记和删除后台自动采集（`CreatorId=NULL`）的媒体时被 `MediaInfoService` 对象级归属校验拦截（HTTP 400），且 `MediaPathGuard` 将 `SaveDrive="/"` 与相对路径 `../Telegram/...` 误拼成 `/Telegram/...`。
+- **修复**：
+  - `MediaInfoService` 标注 `[OwnerCheckDisabledForSharedData]` 并将 `RequireOwnerCheck => false`，权限隔离继续由 Controller 层 `DFApp.Medias.*` 保证；`ExternalLinkService` 读取 `MediaInfo` 时同步去掉 `FilterOwnedListAsync`。
+  - `MediaPathGuard` 新增 `BuildAllowedRoots(...)` 与多根目录 `ResolveContainedPath(...)`：优先使用 `SavePhotoPathPrefix`、`SaveVideoPathPrefix`、`ReplaceUrlPrefix`（含照片目录非根父级）作为白名单，仅在前缀均为空时回退 `SaveDrive`；解析相对路径时先按工作目录解析并校验是否落在白名单内，再尝试相对各根目录补全。

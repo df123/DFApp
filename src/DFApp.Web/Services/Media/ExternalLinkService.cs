@@ -137,8 +137,8 @@ public class ExternalLinkService : CrudServiceBase<
 
             string zipType = await configurationInfoRepository.GetConfigurationInfoValue("ZipType", MediaBackgroudConst.ModuleName);
 
-            var temp = await FilterOwnedListAsync(await mediaInfoRepository.GetListAsync(x => !x.IsExternalLinkGenerated
-                && x.IsDownloadCompleted));
+            var temp = await mediaInfoRepository.GetListAsync(x => !x.IsExternalLinkGenerated
+                && x.IsDownloadCompleted);
 
             if (temp == null || temp.Count <= 0)
             {
@@ -280,10 +280,14 @@ public class ExternalLinkService : CrudServiceBase<
                 var mediaExternalLinkMediaIds = await mediaExternalLinkMediaIdRepository.GetListAsync(x => x.MediaExternalLinkId == mediaExternalLink.Id);
 
                 List<long> ids = mediaExternalLinkMediaIds.Select(x => x.MediaId).ToList();
-                var medias = await FilterOwnedListAsync(await mediaInfoRepository.GetListAsync(x => ids.Contains(x.Id)));
+                var medias = await mediaInfoRepository.GetListAsync(x => ids.Contains(x.Id));
 
-                // 经围栏解析后删除，防止被篡改的历史路径越出媒体根目录
-                var mediaRoot = await configurationInfoRepository.GetConfigurationInfoValue("SaveDrive", string.Empty);
+                // 经围栏解析后删除，防止被篡改的历史路径越出允许的媒体根目录
+                var photoPrefix = (await configurationInfoRepository.GetFirstOrDefaultAsync(x => x.ConfigurationName == "SavePhotoPathPrefix"))?.ConfigurationValue;
+                var videoPrefix = (await configurationInfoRepository.GetFirstOrDefaultAsync(x => x.ConfigurationName == "SaveVideoPathPrefix"))?.ConfigurationValue;
+                var replacePrefix = (await configurationInfoRepository.GetFirstOrDefaultAsync(x => x.ConfigurationName == "ReplaceUrlPrefix"))?.ConfigurationValue;
+                var saveDrive = (await configurationInfoRepository.GetFirstOrDefaultAsync(x => x.ConfigurationName == "SaveDrive"))?.ConfigurationValue;
+                var allowedRoots = MediaPathGuard.BuildAllowedRoots(photoPrefix, videoPrefix, replacePrefix, saveDrive);
                 var mediaSpoolService = scope.ServiceProvider.GetRequiredService<IMediaSpoolService>();
                 foreach (var item in medias)
                 {
@@ -297,7 +301,7 @@ public class ExternalLinkService : CrudServiceBase<
 
                         try
                         {
-                            SpaceHelper.DeleteFile(MediaPathGuard.ResolveContainedPath(mediaRoot, item.SavePath!));
+                            SpaceHelper.DeleteFile(MediaPathGuard.ResolveContainedPath(allowedRoots, item.SavePath!));
                         }
                         catch (BusinessException)
                         {

@@ -103,4 +103,88 @@ public class MediaSpoolTests
         ok.Should().BeTrue();
         spool.Verify(s => s.DeleteAsync("ia://Video/123/test.mp4", It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task NonAdminDownloader_ShouldMarkAndDeleteSharedMediaWithNullCreatorId()
+    {
+        var downloaderUserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var user = new Mock<ICurrentUser>();
+        user.SetupGet(u => u.Id).Returns(downloaderUserId);
+        user.SetupGet(u => u.UserName).Returns("dfapp-download");
+
+        var checker = new Mock<IPermissionChecker>();
+        checker.Setup(c => c.IsInRoleAsync("admin")).ReturnsAsync(false);
+
+        var entity = new MediaInfo
+        {
+            Id = 78092,
+            CreatorId = null,
+            IsDownloadCompleted = true,
+            IsExternalLinkGenerated = false,
+            SavePath = "ia://Video/3238384794/test.mp4"
+        };
+
+        var mediaRepo = new Mock<ISqlSugarRepository<MediaInfo, long>>();
+        mediaRepo.Setup(r => r.GetFirstOrDefaultAsync(It.IsAny<Expression<Func<MediaInfo, bool>>>()))
+            .ReturnsAsync(entity);
+        mediaRepo.Setup(r => r.UpdateAsync(It.IsAny<MediaInfo>())).ReturnsAsync(1);
+
+        var configRepo = new Mock<IConfigurationInfoRepository>();
+        var spool = new Mock<IMediaSpoolService>();
+        spool.Setup(s => s.DeleteAsync("ia://Video/3238384794/test.mp4", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var service = new MediaInfoService(
+            user.Object,
+            checker.Object,
+            mediaRepo.Object,
+            configRepo.Object,
+            new MediaRetrievalTracker(),
+            spool.Object,
+            new Mock<ISqlSugarRepository<MediaExternalLink, long>>().Object,
+            new Mock<ISqlSugarRepository<MediaExternalLinkMediaIds, long>>().Object);
+
+        var marked = await service.MarkExternalLinkGeneratedAsync(78092);
+        marked.Should().BeTrue();
+        entity.IsExternalLinkGenerated.Should().BeTrue();
+
+        var deleted = await service.DeletePhysicalFileAsync(78092);
+        deleted.Should().BeTrue();
+        spool.Verify(s => s.DeleteAsync("ia://Video/3238384794/test.mp4", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void BuildAllowedRootsAndResolve_ShouldResolveRelativeTelegramPathsAndRejectEscape()
+    {
+        var roots = MediaPathGuard.BuildAllowedRoots(
+            "../Telegram/Photo",
+            "../Telegram/Video",
+            "../Telegram/",
+            "/");
+
+        var videoPath = MediaPathGuard.ResolveContainedPath(roots, "../Telegram/Video/3238384794/clip.mp4");
+        videoPath.Should().Be(Path.GetFullPath("../Telegram/Video/3238384794/clip.mp4"));
+
+        var zipPath = MediaPathGuard.ResolveContainedPath(roots, "../Telegram/20261222.zip");
+        zipPath.Should().Be(Path.GetFullPath("../Telegram/20261222.zip"));
+
+        var readEtc = () => MediaPathGuard.ResolveContainedPath(roots, "/etc/passwd");
+        readEtc.Should().Throw<BusinessException>();
+
+        var traverse = () => MediaPathGuard.ResolveContainedPath(roots, "../../etc/passwd");
+        traverse.Should().Throw<BusinessException>();
+    }
+
+    [Fact]
+    public void SingleRootFallback_ShouldResolveFileNameAndRejectParentTraversal()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "dfapp-media-guard-test");
+        var roots = MediaPathGuard.BuildAllowedRoots(null, null, null, root);
+
+        var resolved = MediaPathGuard.ResolveContainedPath(roots, "clip.mp4");
+        resolved.Should().Be(Path.GetFullPath(Path.Combine(root, "clip.mp4")));
+
+        var escape = () => MediaPathGuard.ResolveContainedPath(roots, "../secret.txt");
+        escape.Should().Throw<BusinessException>();
+    }
 }
