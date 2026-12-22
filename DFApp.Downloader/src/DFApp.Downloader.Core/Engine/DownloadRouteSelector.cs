@@ -37,6 +37,7 @@ public record HostRouteStatus(
 public class DownloadRouteSelector
 {
     private static readonly TimeSpan DirectProbeCooldown = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan MinSwitchInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
 
     private readonly DownloaderSettings _settings;
@@ -170,9 +171,10 @@ public class DownloadRouteSelector
     }
 
     /// <summary>
-    /// 上报下载失败或卡死，按需自动切换到另一条线路
+    /// 上报下载失败或卡死，仅当失败任务所用线路仍为当前活跃线路且超过防抖间隔时才切换，
+    /// 避免并发任务同秒先后报错导致 Direct ↔ Cdn 乒乓抖动
     /// </summary>
-    public void ReportRouteIssue(string downloadUrl, string reason)
+    public void ReportRouteIssue(string downloadUrl, DownloadRouteKind failedRoute, string reason)
     {
         if (!_settings.EnableRouteFailover ||
             !Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) ||
@@ -184,20 +186,42 @@ public class DownloadRouteSelector
         var state = _states.GetOrAdd(uri.Host, _ => new RouteState());
         lock (state.SyncRoot)
         {
-            var previous = state.ActiveRoute;
-            if (previous == DownloadRouteKind.Direct)
+            if (state.ActiveRoute != failedRoute)
+            {
+                _logger.LogInformation("忽略过期线路告警：{Host} 任务线路={FailedRoute} 当前活跃={ActiveRoute}（原因：{Reason}）",
+                    uri.Host, failedRoute, state.ActiveRoute, reason);
+                return;
+            }
+
+            if (failedRoute == DownloadRouteKind.Direct)
             {
                 state.DirectFailures++;
-                state.ActiveRoute = DownloadRouteKind.Cdn;
-                state.NextDirectProbeAtUtc = DateTime.UtcNow + DirectProbeCooldown;
             }
             else
             {
                 state.CdnFailures++;
+            }
+
+            var now = DateTime.UtcNow;
+            if (state.LastSwitchedAtUtc.HasValue && (now - state.LastSwitchedAtUtc.Value) < MinSwitchInterval)
+            {
+                _logger.LogInformation("线路切换防抖中（距上次 {Seconds:F0}s）：{Host} 保持 {ActiveRoute}（原因：{Reason}）",
+                    (now - state.LastSwitchedAtUtc.Value).TotalSeconds, uri.Host, state.ActiveRoute, reason);
+                return;
+            }
+
+            var previous = state.ActiveRoute;
+            if (previous == DownloadRouteKind.Direct)
+            {
+                state.ActiveRoute = DownloadRouteKind.Cdn;
+                state.NextDirectProbeAtUtc = now + DirectProbeCooldown;
+            }
+            else
+            {
                 state.ActiveRoute = DownloadRouteKind.Direct;
             }
 
-            state.LastSwitchedAtUtc = DateTime.UtcNow;
+            state.LastSwitchedAtUtc = now;
             state.LastReason = reason;
             _logger.LogWarning("下载线路自动切换：{Host} {Prev} -> {Next}（原因：{Reason}）",
                 uri.Host, previous, state.ActiveRoute, reason);

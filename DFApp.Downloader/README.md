@@ -117,7 +117,8 @@ dotnet run --project src/DFApp.Downloader.App
 
 ## 2026-12-22 更新：双路择优切换与移动端重设计
 
-- **双路择优与故障切换（方案 2）**：新增 `DownloadRouteSelector` 与 `SocketsHttpHandler.ConnectCallback`；在 `settings.json` 中配置 `PreferIPv4`、`EnableRouteFailover`、`DirectHostOverrides`（域名 → 直连源站 IPv4），保留 TLS SNI 完成原生 HTTPS 校验与路由器 SNI 分流。默认优先直连 IPv4，下载失败或卡死（看门狗超时调至 3 分钟）时自动切换至 CDN 线路，15 分钟冷却后自动探测恢复。
+- **双路择优与故障切换（方案 2）**：新增 `DownloadRouteSelector` 与 `SocketsHttpHandler.ConnectCallback`；在 `settings.json` 中配置 `PreferIPv4`、`EnableRouteFailover`、`DirectHostOverrides`（域名 → 直连源站 IPv4），保留 TLS SNI 完成原生 HTTPS 校验与路由器 SNI 分流。默认优先直连 IPv4，下载失败或卡死（看门狗超时 6 分钟）时仅在任务所用路线仍为当前活跃路线且过 60 秒防抖窗口后切换至 CDN 线路，15 分钟冷却后自动探测恢复。
+- **并发与重启保护**：`DownloadEngine` 防重入并精确清理登记、`ActiveDownloadCount` 按实际占用信号量槽位计数；看门狗重启等待旧任务彻底退出释放槽位与临时文件句柄后再重新入队，取消宽限期 1 分钟，普通取消清理速度采样避免幽灵速度。
 - **移动端适配与界面重构**：重写 `web/` 全站为现代浅色卡片风格 + 移动端毛玻璃顶栏与底部 5 格 TabBar，适配 iPhone 17 标准版（安全区与防聚焦放大）与 Redmi K70 标准版（2 列 KPI / 2 列瀑布流 / 卡片化任务列表 / 内置 HTML5 视频播放器），并在仪表盘与设置页内置线路监控与配置入口。
 
 ## 运行时文件

@@ -70,7 +70,7 @@ public class DownloadManager : IAsyncDisposable
     private DateTime? _queueStarvationSinceUtc;
     private DateTime? _queueStarvationLastLogUtc;
     // 卡死看门狗：下载中任务超过该时长无任何进度即判定卡死，自动切换线路并重新入队
-    private static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(6);
 
     // 速度采样：全局总速度的记录间隔与样本保留时长（供仪表盘"速度记录"图表查询）
     private static readonly TimeSpan SpeedSampleInterval = TimeSpan.FromMinutes(1);
@@ -104,6 +104,8 @@ public class DownloadManager : IAsyncDisposable
         _downloadEngine.OnDownloadCompleted += OnDownloadCompleted;
         _downloadEngine.OnDownloadFailed += OnDownloadFailed;
         _downloadEngine.OnDownloadStarted += OnDownloadStarted;
+        _downloadEngine.OnDownloadRestartRequested += OnDownloadRestartRequested;
+        _downloadEngine.OnDownloadCanceled += ClearSpeedSample;
         _downloadEngine.OnProgress += OnProgressReceived;
     }
 
@@ -706,6 +708,55 @@ public class DownloadManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// 卡死重启回调：旧任务已彻底退出并释放并发槽位，安全清理临时文件后重新入队
+    /// </summary>
+    private void OnDownloadRestartRequested(int itemId)
+    {
+        ClearSpeedSample(itemId);
+        try
+        {
+            using var db = _dbContext.CreateClient();
+            var item = db.Queryable<DownloadItem>().InSingle(itemId);
+            if (item == null || item.Status == DownloadStatus.Completed || item.Status == DownloadStatus.Paused)
+            {
+                return;
+            }
+
+            RestartStalledItem(db, item);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "卡死任务回调重启失败（itemId={Id}）", itemId);
+        }
+    }
+
+    private void RestartStalledItem(ISqlSugarClient db, DownloadItem item)
+    {
+        ClearSpeedSample(item.Id);
+        try
+        {
+            var tmp = item.LocalPath + ".download";
+            if (File.Exists(tmp))
+            {
+                File.Delete(tmp);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "删除卡死临时文件失败: {Path}", item.LocalPath);
+        }
+
+        item.Status = DownloadStatus.Pending;
+        item.DownloadedBytes = 0;
+        item.ErrorMessage = "";
+        item.UpdatedAt = DateTime.UtcNow;
+        db.Updateable(item).ExecuteCommand();
+
+        _pendingQueue.Enqueue(item.Id);
+        _queueSignal.Release();
+    }
+
+    /// <summary>
     /// 获取指定下载项的实时速度（字节/秒），非活跃下载返回 0
     /// </summary>
     public double GetItemSpeed(int itemId)
@@ -745,34 +796,24 @@ public class DownloadManager : IAsyncDisposable
                         continue;
                     }
 
-                    _logger.LogWarning("下载疑似卡死（已 {IdleMinutes:F1} 分钟无进度），切换线路并自动重启: {FileName}",
+                    _logger.LogWarning("下载疑似卡死（已 {IdleMinutes:F1} 分钟无进度），切换线路并请求重启: {FileName}",
                         idleMinutes, item.FileName);
 
-                    _routeSelector.ReportRouteIssue(item.DownloadUrl, $"下载卡死无进度（{idleMinutes:F1} 分钟）");
-
-                    // 停止当前下载并清掉临时文件，从头干净重下
-                    _downloadEngine.PauseDownload(item.Id);
-                    try
+                    if (_downloadEngine.TryGetActiveRoute(item.Id, out var usedRoute))
                     {
-                        var tmp = item.LocalPath + ".download";
-                        if (File.Exists(tmp))
-                        {
-                            File.Delete(tmp);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "删除卡死临时文件失败: {Path}", item.LocalPath);
+                        _routeSelector.ReportRouteIssue(item.DownloadUrl, usedRoute, $"下载卡死无进度（{idleMinutes:F1} 分钟）");
                     }
 
-                    item.Status = DownloadStatus.Pending;
-                    item.DownloadedBytes = 0;
-                    item.ErrorMessage = "";
-                    item.UpdatedAt = DateTime.UtcNow;
-                    db.Updateable(item).ExecuteCommand();
+                    // 优先交由引擎在旧任务彻底退出、释放槽位后回调重启；
+                    // 若任务已不在活跃登记中（孤儿状态），则直接清理并重新入队
+                    if (_downloadEngine.RequestStallRestart(item.Id))
+                    {
+                        // 刷新进度时间，避免旧任务取消宽限期内看门狗每分钟重复触发日志
+                        _lastProgressAt[item.Id] = now;
+                        continue;
+                    }
 
-                    _pendingQueue.Enqueue(item.Id);
-                    _queueSignal.Release();
+                    RestartStalledItem(db, item);
                 }
 
                 // 队列饥饿检测：存在待处理任务却无任何"下载中"状态，说明消费链路停摆——
