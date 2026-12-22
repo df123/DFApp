@@ -110,8 +110,15 @@ dotnet run --project src/DFApp.Downloader.App
 | GET | `/api/connection` | 连接状态（含 lastError 失败原因） |
 | POST | `/api/connection/reconnect` | 重新连接（返回 isConnected + lastError） |
 | POST | `/api/downloads/sync-missed` | 补漏同步：拉取服务器已完成但本地缺失的媒体 |
+| GET | `/api/routes` | 获取直连源站与 CDN 双路线路状态及开关 |
+| POST | `/api/routes/{host}/switch` | 手动切换指定域名下载线路（`Direct` / `Cdn`） |
 | GET | `/api/logs` | 日志文件列表（按修改时间倒序） |
 | GET | `/api/logs/{fileName}?lines=800&order=tail` | 读取日志内容（lines 上限 5000，order: tail/head） |
+
+## 2026-12-22 更新：双路择优切换与移动端重设计
+
+- **双路择优与故障切换（方案 2）**：新增 `DownloadRouteSelector` 与 `SocketsHttpHandler.ConnectCallback`；在 `settings.json` 中配置 `PreferIPv4`、`EnableRouteFailover`、`DirectHostOverrides`（域名 → 直连源站 IPv4），保留 TLS SNI 完成原生 HTTPS 校验与路由器 SNI 分流。默认优先直连 IPv4，下载失败或卡死（看门狗超时调至 3 分钟）时自动切换至 CDN 线路，15 分钟冷却后自动探测恢复。
+- **移动端适配与界面重构**：重写 `web/` 全站为现代浅色卡片风格 + 移动端毛玻璃顶栏与底部 5 格 TabBar，适配 iPhone 17 标准版（安全区与防聚焦放大）与 Redmi K70 标准版（2 列 KPI / 2 列瀑布流 / 卡片化任务列表 / 内置 HTML5 视频播放器），并在仪表盘与设置页内置线路监控与配置入口。
 
 ## 运行时文件
 

@@ -30,7 +30,8 @@ public record DownloaderStatus(
     string? LastError,
     // 已完成任务的累计下载大小（字节）与视频数量
     long TotalDownloadedBytes,
-    int VideoCount);
+    int VideoCount,
+    List<HostRouteStatus>? Routes = null);
 
 /// <summary>
 /// 下载管理器，协调 SignalR 通知、下载队列和下载引擎
@@ -39,6 +40,7 @@ public class DownloadManager : IAsyncDisposable
 {
     private readonly DownloadNotificationClient _notificationClient;
     private readonly DownloadEngine _downloadEngine;
+    private readonly DownloadRouteSelector _routeSelector;
     private readonly DownloaderDbContext _dbContext;
     private readonly DownloaderSettings _settings;
     private readonly HttpClient _httpClient;
@@ -67,8 +69,8 @@ public class DownloadManager : IAsyncDisposable
     // 队列饥饿检测：待处理任务存在但无任何"下载中"状态持续的起始时间与上次告警时间
     private DateTime? _queueStarvationSinceUtc;
     private DateTime? _queueStarvationLastLogUtc;
-    // 卡死看门狗：下载中任务超过该时长无任何进度即判定卡死，自动暂停并重新入队
-    private static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(5);
+    // 卡死看门狗：下载中任务超过该时长无任何进度即判定卡死，自动切换线路并重新入队
+    private static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(3);
 
     // 速度采样：全局总速度的记录间隔与样本保留时长（供仪表盘"速度记录"图表查询）
     private static readonly TimeSpan SpeedSampleInterval = TimeSpan.FromMinutes(1);
@@ -83,6 +85,7 @@ public class DownloadManager : IAsyncDisposable
     public DownloadManager(
         DownloadNotificationClient notificationClient,
         DownloadEngine downloadEngine,
+        DownloadRouteSelector routeSelector,
         DownloaderDbContext dbContext,
         DownloaderSettings settings,
         HttpClient httpClient,
@@ -90,6 +93,7 @@ public class DownloadManager : IAsyncDisposable
     {
         _notificationClient = notificationClient;
         _downloadEngine = downloadEngine;
+        _routeSelector = routeSelector;
         _dbContext = dbContext;
         _settings = settings;
         _httpClient = httpClient;
@@ -741,8 +745,10 @@ public class DownloadManager : IAsyncDisposable
                         continue;
                     }
 
-                    _logger.LogWarning("下载疑似卡死（已 {IdleMinutes:F1} 分钟无进度），自动重启: {FileName}",
+                    _logger.LogWarning("下载疑似卡死（已 {IdleMinutes:F1} 分钟无进度），切换线路并自动重启: {FileName}",
                         idleMinutes, item.FileName);
+
+                    _routeSelector.ReportRouteIssue(item.DownloadUrl, $"下载卡死无进度（{idleMinutes:F1} 分钟）");
 
                     // 停止当前下载并清掉临时文件，从头干净重下
                     _downloadEngine.PauseDownload(item.Id);
@@ -1341,7 +1347,8 @@ public class DownloadManager : IAsyncDisposable
             TotalSpeedBytesPerSecond: _activeSpeeds.Values.Sum(),
             LastError: _notificationClient.LastConnectionError,
             TotalDownloadedBytes: totalDownloadedBytes,
-            VideoCount: videoCount);
+            VideoCount: videoCount,
+            Routes: _routeSelector.GetStatuses());
     }
 
     public async ValueTask DisposeAsync()

@@ -52,4 +52,13 @@ public class DownloaderSettings
 
     /// <summary>启动并登录成功后自动补漏同步：拉取服务器已下载完成但本地缺失的媒体</summary>
     public bool SyncMissedOnStartup { get; set; } = true;
+
+    /// <summary>下载请求优先使用 IPv4（规避部分网络下 CDN IPv6 超时）</summary>
+    public bool PreferIPv4 { get; set; } = true;
+
+    /// <summary>启用直连源站与 CDN 线路之间的故障/卡死自动切换</summary>
+    public bool EnableRouteFailover { get; set; } = true;
+
+    /// <summary>域名到直连源站 IPv4 的映射表（保留 TLS SNI，实现直连源站校验与故障回退）</summary>
+    public Dictionary<string, string> DirectHostOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -3,6 +3,10 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    outDir: '../src/DFApp.Downloader.App/wwwroot',
+    emptyOutDir: true,
+  },
   server: {
     port: 9551,
     proxy: {

@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using DFApp.Downloader.Core.Configuration;
 using DFApp.Downloader.Core.Entities;
@@ -13,11 +15,12 @@ namespace DFApp.Downloader.Core.Engine;
 
 /// <summary>
 /// 下载引擎，管理并发下载任务。底层使用 Downloader（bezzad）库完成多分片并行下载，
-/// 不再自行实现分片/Range 逻辑。
+/// 并结合 DownloadRouteSelector 实现直连源站与 CDN 双路择优与故障切换。
 /// </summary>
 public class DownloadEngine
 {
     private readonly DownloaderSettings _settings;
+    private readonly DownloadRouteSelector _routeSelector;
     private readonly ILogger<DownloadEngine> _logger;
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _activeDownloads = new();
     private readonly SemaphoreSlim _concurrencySemaphore;
@@ -39,9 +42,10 @@ public class DownloadEngine
     /// <summary>下载失败事件</summary>
     public event Action<int, string>? OnDownloadFailed;
 
-    public DownloadEngine(DownloaderSettings settings, ILogger<DownloadEngine> logger)
+    public DownloadEngine(DownloaderSettings settings, DownloadRouteSelector routeSelector, ILogger<DownloadEngine> logger)
     {
         _settings = settings;
+        _routeSelector = routeSelector;
         _logger = logger;
         _concurrencySemaphore = new SemaphoreSlim(settings.MaxConcurrentDownloads);
     }
@@ -110,6 +114,7 @@ public class DownloadEngine
                 {
                     outcome = DownloadOutcome.Failed;
                     failureMessage = "下载挂起未响应取消，已强制放弃";
+                    _routeSelector.ReportRouteIssue(item.DownloadUrl, failureMessage);
                 }
                 else
                 {
@@ -171,7 +176,14 @@ public class DownloadEngine
         // 通知外部：已获得并发槽位，真正开始下载（用于刷新 UpdatedAt，使其在列表中排到前面）
         OnDownloadStarted?.Invoke(item.Id);
 
-        using var service = new DownloadService(BuildConfiguration());
+        var route = DownloadRouteKind.Cdn;
+        if (Uri.TryCreate(item.DownloadUrl, UriKind.Absolute, out var uri))
+        {
+            route = await _routeSelector.SelectRouteForDownloadAsync(uri, cancellationToken);
+        }
+        _logger.LogInformation("开始下载 [{Route}]: {FileName}", route, item.FileName);
+
+        using var service = new DownloadService(BuildConfiguration(route));
 
         // 进度：库直接给出已下载字节与瞬时速度
         service.DownloadProgressChanged += (_, e) =>
@@ -209,6 +221,7 @@ public class DownloadEngine
             await service.DownloadFileTaskAsync(item.DownloadUrl, item.LocalPath, cancellationToken);
             // 以完成事件为准，确认最终结果（成功时立即返回，失败/取消时抛出对应异常）
             await tcs.Task;
+            _routeSelector.ReportRouteSuccess(item.DownloadUrl, route);
             return (DownloadOutcome.Success, null);
         }
         catch (OperationCanceledException)
@@ -218,7 +231,8 @@ public class DownloadEngine
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "下载失败: {FileName}", item.FileName);
+            _logger.LogError(ex, "下载失败 [{Route}]: {FileName}", route, item.FileName);
+            _routeSelector.ReportRouteIssue(item.DownloadUrl, ex.Message);
             return (DownloadOutcome.Failed, ex.Message);
         }
         finally
@@ -228,9 +242,9 @@ public class DownloadEngine
     }
 
     /// <summary>
-    /// 构建下载库配置：多分片并行、Apache Basic Auth、禁用系统代理、失败自动重试。
+    /// 构建下载库配置：多分片并行、Apache Basic Auth、禁用系统代理、按线路解析 IP、失败自动重试。
     /// </summary>
-    private DownloadConfiguration BuildConfiguration()
+    private DownloadConfiguration BuildConfiguration(DownloadRouteKind route)
     {
         var chunkCount = Math.Max(1, _settings.MaxSegmentsPerFile);
 
@@ -240,9 +254,8 @@ public class DownloadEngine
             ParallelDownload = true,
             ParallelCount = chunkCount,
             MaxTryAgainOnFailure = 3,
-            // 禁用系统代理：运行环境存在 http(s)_proxy 指向本地 127.0.0.1:10079，
-            // 下载 Cloudflare 直链需绕过，与原注入 HttpClient 的 UseProxy=false 行为一致
-            CustomHttpMessageHandlerFactory = () => new SocketsHttpHandler { UseProxy = false }
+            // 禁用系统代理并通过 ConnectCallback 实现直连源站 IPv4 与 CDN IPv4 切换（保留 TLS SNI）
+            CustomHttpMessageHandlerFactory = () => CreateHttpHandler(route)
         };
 
         // Apache Basic Auth（与原 SegmentDownloader.SetBasicAuth 等价）
@@ -253,6 +266,64 @@ public class DownloadEngine
         }
 
         return config;
+    }
+
+    private SocketsHttpHandler CreateHttpHandler(DownloadRouteKind route)
+    {
+        return new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            ConnectCallback = async (context, token) =>
+            {
+                var host = context.DnsEndPoint.Host;
+                var port = context.DnsEndPoint.Port;
+                IPAddress[] addresses;
+
+                if (route == DownloadRouteKind.Direct && _routeSelector.TryGetDirectIp(host, out var directIp))
+                {
+                    addresses = [directIp];
+                }
+                else
+                {
+                    var resolved = await Dns.GetHostAddressesAsync(host, token);
+                    if (_settings.PreferIPv4)
+                    {
+                        var ipv4 = resolved.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork).ToArray();
+                        addresses = ipv4.Length > 0 ? ipv4 : resolved;
+                    }
+                    else
+                    {
+                        addresses = resolved;
+                    }
+                }
+
+                Exception? lastEx = null;
+                foreach (var ip in addresses)
+                {
+                    var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        connectCts.CancelAfter(TimeSpan.FromSeconds(15));
+                        await socket.ConnectAsync(ip, port, connectCts.Token);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch (Exception ex) when (ex is SocketException or OperationCanceledException && !token.IsCancellationRequested)
+                    {
+                        lastEx = ex;
+                        socket.Dispose();
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                }
+
+                throw lastEx ?? new SocketException((int)SocketError.HostNotFound);
+            }
+        };
     }
 
     /// <summary>

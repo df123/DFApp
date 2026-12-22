@@ -1,6 +1,9 @@
+using System.Net;
+using System.Net.Sockets;
 using DFApp.Downloader.Core;
 using DFApp.Downloader.Core.Configuration;
 using DFApp.Downloader.Core.Data;
+using DFApp.Downloader.Core.Engine;
 using DFApp.Downloader.Core.Entities;
 using Microsoft.AspNetCore.Mvc;
 using SqlSugar;
@@ -12,12 +15,18 @@ namespace DFApp.Downloader.App.Controllers;
 public class DownloadsController : ControllerBase
 {
     private readonly DownloadManager _manager;
+    private readonly DownloadRouteSelector _routeSelector;
     private readonly DownloaderDbContext _dbContext;
     private readonly DownloaderSettings _settings;
 
-    public DownloadsController(DownloadManager manager, DownloaderDbContext dbContext, DownloaderSettings settings)
+    public DownloadsController(
+        DownloadManager manager,
+        DownloadRouteSelector routeSelector,
+        DownloaderDbContext dbContext,
+        DownloaderSettings settings)
     {
         _manager = manager;
+        _routeSelector = routeSelector;
         _dbContext = dbContext;
         _settings = settings;
     }
@@ -149,6 +158,28 @@ public class DownloadsController : ControllerBase
     [HttpPut("settings")]
     public IActionResult UpdateSettings([FromBody] DownloaderSettings newSettings)
     {
+        // 校验并归一化直连源站 IPv4 映射表
+        var normalizedOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (newSettings.DirectHostOverrides != null)
+        {
+            foreach (var kv in newSettings.DirectHostOverrides)
+            {
+                var host = kv.Key?.Trim() ?? string.Empty;
+                var ipText = kv.Value?.Trim() ?? string.Empty;
+                if (host.Length == 0 && ipText.Length == 0)
+                {
+                    continue;
+                }
+                if (host.Length == 0 ||
+                    !IPAddress.TryParse(ipText, out var parsedIp) ||
+                    parsedIp.AddressFamily != AddressFamily.InterNetwork)
+                {
+                    return BadRequest(new { message = $"直连映射非法：{host} -> {ipText}（需填写有效域名和 IPv4 地址）" });
+                }
+                normalizedOverrides[host] = parsedIp.ToString();
+            }
+        }
+
         // 更新内存中的设置；掩码哨兵表示"未修改"，避免回显值原样写回覆盖真实密码
         _settings.DfAppUrl = newSettings.DfAppUrl;
         _settings.DfAppUsername = newSettings.DfAppUsername;
@@ -165,6 +196,9 @@ public class DownloadsController : ControllerBase
         _settings.SegmentSize = newSettings.SegmentSize;
         _settings.AutoStart = newSettings.AutoStart;
         _settings.SyncMissedOnStartup = newSettings.SyncMissedOnStartup;
+        _settings.PreferIPv4 = newSettings.PreferIPv4;
+        _settings.EnableRouteFailover = newSettings.EnableRouteFailover;
+        _settings.DirectHostOverrides = normalizedOverrides;
 
         // 保存到文件
         var settingsPath = Path.Combine(AppContext.BaseDirectory, "settings.json");
@@ -172,6 +206,42 @@ public class DownloadsController : ControllerBase
         System.IO.File.WriteAllText(settingsPath, json);
 
         return GetSettings();
+    }
+
+    /// <summary>获取下载线路状态</summary>
+    [HttpGet("routes")]
+    public IActionResult GetRoutes()
+    {
+        return Ok(new
+        {
+            preferIPv4 = _settings.PreferIPv4,
+            enableRouteFailover = _settings.EnableRouteFailover,
+            items = _routeSelector.GetStatuses()
+        });
+    }
+
+    public record SwitchRouteRequest(string? Route);
+
+    /// <summary>手动切换指定域名的下载线路（不传 route 时翻转当前线路）</summary>
+    [HttpPost("routes/{host}/switch")]
+    public IActionResult SwitchRoute(string host, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] SwitchRouteRequest? req)
+    {
+        DownloadRouteKind? target = null;
+        if (!string.IsNullOrWhiteSpace(req?.Route))
+        {
+            if (!Enum.TryParse<DownloadRouteKind>(req.Route.Trim(), ignoreCase: true, out var parsed))
+            {
+                return BadRequest(new { message = "route 仅支持 Direct 或 Cdn" });
+            }
+            target = parsed;
+        }
+
+        var updated = _routeSelector.SwitchRoute(host, target, "管理页手动切换");
+        if (updated == null)
+        {
+            return NotFound(new { message = $"未找到域名 {host} 的直连源站映射" });
+        }
+        return Ok(updated);
     }
 
     /// <summary>全局状态</summary>

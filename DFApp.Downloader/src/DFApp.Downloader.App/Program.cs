@@ -49,6 +49,7 @@ public class Program
             builder.Services.AddHttpClient(string.Empty)
                 .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false });
 
+            builder.Services.AddSingleton<DownloadRouteSelector>();
             builder.Services.AddSingleton<DownloadEngine>();
             builder.Services.AddSingleton<DownloadNotificationClient>();
             builder.Services.AddSingleton<DownloadManager>();

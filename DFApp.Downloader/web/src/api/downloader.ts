@@ -36,6 +36,25 @@ export interface DownloaderSettings {
   managementToken: string
   autoStart: boolean
   syncMissedOnStartup: boolean
+  preferIPv4: boolean
+  enableRouteFailover: boolean
+  directHostOverrides: Record<string, string>
+}
+
+export interface HostRouteStatus {
+  host: string
+  directIp: string
+  activeRoute: 'Direct' | 'Cdn' | string
+  directFailures: number
+  cdnFailures: number
+  lastSwitchedAtUtc?: string | null
+  lastReason?: string | null
+}
+
+export interface RoutesResponse {
+  preferIPv4: boolean
+  enableRouteFailover: boolean
+  items: HostRouteStatus[]
 }
 
 /** 密码回显掩码：提交该值表示保留原密码 */
@@ -102,6 +121,7 @@ export interface GlobalStatus {
   lastError?: string | null
   totalDownloadedBytes: number
   videoCount: number
+  routes?: HostRouteStatus[]
 }
 
 export interface ConnectionInfo {
@@ -194,7 +214,13 @@ export const downloadApi = {
     api.post<ConnectionInfo>('/connection/reconnect'),
 
   syncMissed: () =>
-    api.post<{ scanned: number; added: number; reconciled: number }>('/downloads/sync-missed'),
+    api.post<{ scanned: number; added: number; reconciled: number }>('/downloads/sync-missed', undefined, { timeout: 120000 }),
+
+  getRoutes: () =>
+    api.get<RoutesResponse>('/routes'),
+
+  switchRoute: (host: string, route?: 'Direct' | 'Cdn') =>
+    api.post<HostRouteStatus>(`/routes/${encodeURIComponent(host)}/switch`, route ? { route } : undefined),
 
   getGallery: (page = 1, pageSize = 60) =>
     api.get<{ items: any[]; total: number }>('/gallery', { params: { page, pageSize } }),
