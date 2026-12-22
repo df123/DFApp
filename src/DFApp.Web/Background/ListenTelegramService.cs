@@ -44,6 +44,7 @@ public class ListenTelegramService : BackgroundService
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<ListenTelegramService> _logger;
     private readonly Services.Media.MediaRetrievalTracker _retrievalTracker;
+    private readonly Services.Media.IMediaSpoolService _mediaSpoolService;
 
     /// <summary>
     /// 需要用户配置的参数名称（null 表示已连接）
@@ -63,11 +64,13 @@ public class ListenTelegramService : BackgroundService
     public ListenTelegramService(
         IServiceProvider serviceProvider,
         ILogger<ListenTelegramService> logger,
-        Services.Media.MediaRetrievalTracker retrievalTracker)
+        Services.Media.MediaRetrievalTracker retrievalTracker,
+        Services.Media.IMediaSpoolService mediaSpoolService)
     {
         _serviceProvider = serviceProvider;
         _logger = logger;
         _retrievalTracker = retrievalTracker;
+        _mediaSpoolService = mediaSpoolService;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -600,6 +603,9 @@ public class ListenTelegramService : BackgroundService
                 await UpdateDownloadStatsAsync(mediaInfo.Id, downloadTimeMs, downloadSpeedBps);
                 await UpdateIsDownloadCompletedAsync(mediaInfo.Id);
 
+                // 低水位溢出：当 cc 可用空间低于阈值时，先转存至 ia 再推送通知，避免 k20 下载过程中竞态 404
+                await TryOffloadIfLowSpaceAsync(mediaInfo, stoppingToken);
+
                 // 向 Downloader 子程序推送下载完成通知
                 await NotifyDownloaderAsync(mediaInfo);
 
@@ -650,6 +656,54 @@ public class ListenTelegramService : BackgroundService
     }
 
     /// <summary>
+    /// 当 cc 磁盘可用空间低于溢出阈值时，将新下载完成的文件转存至 ia 并删除本地副本
+    /// </summary>
+    private async Task TryOffloadIfLowSpaceAsync(MediaInfo mediaInfo, CancellationToken cancellationToken)
+    {
+        if (!_mediaSpoolService.IsEnabled || Services.Media.MediaStorageHelper.IsRemotePath(mediaInfo.SavePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var driveName = await GetConfigurationInfoAsync("SaveDrive");
+            var availableMB = SpaceHelper.GetDriveAvailableMB(driveName);
+            if (availableMB >= _mediaSpoolService.TriggerFreeSpaceMB)
+            {
+                return;
+            }
+
+            var replaceUrlPrefix = await GetConfigurationInfoAsync("ReplaceUrlPrefix");
+            var relativePath = Services.Media.MediaStorageHelper.ToRelativePath(mediaInfo.SavePath, replaceUrlPrefix);
+            var localPath = mediaInfo.SavePath;
+            var remotePath = await _mediaSpoolService.TryOffloadAsync(localPath, relativePath, cancellationToken);
+            if (string.IsNullOrWhiteSpace(remotePath))
+            {
+                return;
+            }
+
+            using var scope = _serviceProvider.CreateScope();
+            var repository = scope.ServiceProvider.GetRequiredService<ISqlSugarRepository<MediaInfo, long>>();
+            var entity = await repository.GetByIdAsync(mediaInfo.Id);
+            if (entity != null)
+            {
+                entity.SavePath = remotePath;
+                await repository.UpdateAsync(entity);
+            }
+
+            mediaInfo.SavePath = remotePath;
+            SpaceHelper.DeleteFile(localPath);
+            _logger.LogInformation("低水位触发溢出（可用 {AvailableMB:F0}MB < {ThresholdMB:F0}MB），已迁至 ia: {RemotePath}",
+                availableMB, _mediaSpoolService.TriggerFreeSpaceMB, remotePath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "低水位溢出转存失败，保留 cc 本地文件: {SavePath}", mediaInfo.SavePath);
+        }
+    }
+
+    /// <summary>
     /// 向 Downloader 子程序推送下载完成通知
     /// </summary>
     private async Task NotifyDownloaderAsync(MediaInfo mediaInfo)
@@ -659,21 +713,24 @@ public class ListenTelegramService : BackgroundService
             var returnDownloadUrlPrefix = await GetConfigurationInfoAsync("ReturnDownloadUrlPrefix");
             var replaceUrlPrefix = await GetConfigurationInfoAsync("ReplaceUrlPrefix");
 
-            if (string.IsNullOrWhiteSpace(returnDownloadUrlPrefix) || string.IsNullOrWhiteSpace(replaceUrlPrefix))
+            var downloadUrl = Services.Media.MediaStorageHelper.BuildDownloadUrl(
+                mediaInfo.SavePath,
+                returnDownloadUrlPrefix,
+                replaceUrlPrefix,
+                _mediaSpoolService.DownloadUrlPrefix);
+
+            if (string.IsNullOrWhiteSpace(downloadUrl))
             {
-                _logger.LogWarning("下载 URL 前缀配置缺失（ReturnDownloadUrlPrefix/ReplaceUrlPrefix），跳过下载通知推送");
+                _logger.LogWarning("下载 URL 前缀配置缺失，跳过下载通知推送: {SavePath}", mediaInfo.SavePath);
                 return;
             }
-
-            var downloadUrl = $"{Path.Combine(returnDownloadUrlPrefix,
-                mediaInfo.SavePath.Replace(replaceUrlPrefix, string.Empty).Replace("\\", "/"))}";
 
             using var scope = _serviceProvider.CreateScope();
             var hubContext = scope.ServiceProvider.GetRequiredService<IHubContext<DownloadNotificationHub>>();
 
             var notification = new MediaDownloadNotificationDto
             {
-                FileName = Path.GetFileName(mediaInfo.SavePath),
+                FileName = Services.Media.MediaStorageHelper.GetFileName(mediaInfo.SavePath),
                 FileSize = mediaInfo.Size,
                 MimeType = mediaInfo.MimeType,
                 DownloadUrl = downloadUrl,
@@ -797,16 +854,41 @@ public class ListenTelegramService : BackgroundService
                     break;
                 }
 
-                // 跳过处于下载器取回保护期的媒体，避免下载过程中源文件被删除导致下载失败
+                // 跳过已溢流到 ia 及处于下载器取回保护期的媒体
                 var mediaToDelete = queryable
+                    .Where(x => !Services.Media.MediaStorageHelper.IsRemotePath(x.SavePath))
                     .Where(x => !_retrievalTracker.IsProtected(x.Id))
                     .OrderBy(x => x.CreationTime)
                     .FirstOrDefault();
 
                 if (mediaToDelete == null)
                 {
-                    _logger.LogWarning("待删除的媒体均处于下载器取回保护期，跳过本轮清理（共 {Count} 项）", queryable.Count);
+                    _logger.LogWarning("待清理的本地媒体均处于下载器取回保护期或已迁至 ia，跳过本轮清理（共 {Count} 项）", queryable.Count);
                     break;
+                }
+
+                // 优先尝试溢流到 ia 保留待取回状态，失败或未启用时才回退直接删除
+                if (_mediaSpoolService.IsEnabled && !string.IsNullOrWhiteSpace(mediaToDelete.SavePath) && File.Exists(mediaToDelete.SavePath))
+                {
+                    try
+                    {
+                        var replaceUrlPrefix = await GetConfigurationInfoAsync("ReplaceUrlPrefix");
+                        var relPath = Services.Media.MediaStorageHelper.ToRelativePath(mediaToDelete.SavePath, replaceUrlPrefix);
+                        var remotePath = await _mediaSpoolService.TryOffloadAsync(mediaToDelete.SavePath, relPath);
+                        if (!string.IsNullOrWhiteSpace(remotePath))
+                        {
+                            var localPath = mediaToDelete.SavePath;
+                            mediaToDelete.SavePath = remotePath;
+                            await repository.UpdateAsync(mediaToDelete);
+                            SpaceHelper.DeleteFile(localPath);
+                            _logger.LogInformation("空间清理阶段已将旧媒体溢流至 ia 释放本地空间: {RemotePath}", remotePath);
+                            continue;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "空间清理阶段溢流至 ia 失败，回退删除本地文件: {Path}", mediaToDelete.SavePath);
+                    }
                 }
 
                 // 删除物理文件

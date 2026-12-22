@@ -214,6 +214,18 @@ public class MediaInfoController : DFAppControllerBase
             return Fail("媒体文件路径为空");
         }
 
+        if (Services.Media.MediaStorageHelper.IsRemotePath(dto.SavePath))
+        {
+            var remoteUrl = _mediaInfoService.ResolveRemoteDownloadUrl(dto.SavePath);
+            if (string.IsNullOrWhiteSpace(remoteUrl))
+            {
+                ThrowBusinessException("远端媒体下载地址未配置");
+                return Fail("远端媒体下载地址未配置");
+            }
+
+            return Redirect(remoteUrl);
+        }
+
         // 纵深防御：存储记录中的路径必须解析在媒体根目录（SaveDrive 配置）内，
         // 防止被污染的记录借下载接口读取服务器任意文件
         string filePath;

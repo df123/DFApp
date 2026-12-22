@@ -74,3 +74,15 @@
 
 - `/api/app/tg-login/status`、`/config`、`/chats` 均要求 `DFApp.TelegramManagement` 权限。
 - 新增 `sql/25-add-telegram-management-permission.sql`，为 `admin` 角色授予该权限。
+
+## 九、2026-12-22 新增：ia 媒体低水位溢出中转（策略 A）
+
+- **背景**：充分利用 `ia` 剩余磁盘作为 `cc` 的第二层临时下载缓冲池，同时保持 `k20` 下载器零代码改动、`ia` 零常驻应用进程。
+- **配置**（`appsettings.json` 的 `MediaSpool` 节，默认 `Enabled: false`）：
+  - `TriggerFreeSpaceMB`: 默认 `5120`（`cc` 可用空间低于 5 GB 时触发新下载完成文件向 `ia` 转存）。
+  - `DownloadUrlPrefix`: `https://downia.bdbfbp.top/telegram/`。
+  - 通过受限 SSH 强制命令 `docs/scripts/media-spool/ia-dfapp-media-spool.sh`（配额 10 GB、根分区保底 3 GB）及每小时 GC `ia-dfapp-media-gc.sh` 读写 `/var/lib/dfapp-media`。
+- **路径约定**：迁至 `ia` 的记录 `SavePath` 标记为 `ia://<相对路径>`（不改 DB 表结构）。
+- **核心行为**：
+  - `ListenTelegramService`：新媒体下载完成且 `cc` 可用空间 `< TriggerFreeSpaceMB` 时，在推送 `DownloadCompleted` 之前先转存 `ia`、更新 `SavePath` 并删本地，避免下载器竞态 404；空间极端不足清理旧文件时也优先溢流未保护的本地旧文件至 `ia`，失败才回退删除。
+  - `MediaInfoService` / `ExternalLinkService` / `MediaInfoController`：自动按 `ia://` 拼接 `downia` 下载链接（`/download` 直接 `Redirect`），并在 `DELETE /file`、`cleanup-retrieved-files`、外链移除时同步删除 `ia` 上对应文件。

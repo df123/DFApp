@@ -161,9 +161,18 @@ public class ExternalLinkService : CrudServiceBase<
                 stringBuilder.AppendLine(Path.Combine(returnDownloadUrlPrefix, zipPhotoName));
             }
 
+            var mediaSpoolService = scope.ServiceProvider.GetRequiredService<IMediaSpoolService>();
             string replaceUrlPrefix = await configurationInfoRepository.GetConfigurationInfoValue("ReplaceUrlPrefix", MediaBackgroudConst.ModuleName);
             foreach (var mediaInfo in temp)
             {
+                if (MediaStorageHelper.IsRemotePath(mediaInfo.SavePath))
+                {
+                    stringBuilder.AppendLine(MediaStorageHelper.BuildDownloadUrl(
+                        mediaInfo.SavePath, returnDownloadUrlPrefix, replaceUrlPrefix, mediaSpoolService.DownloadUrlPrefix));
+                    mediaInfo.IsExternalLinkGenerated = true;
+                    continue;
+                }
+
                 if (zipType.Contains(mediaInfo.MimeType) && File.Exists(mediaInfo.SavePath))
                 {
                     archive.CreateEntryFromFile(mediaInfo.SavePath, Path.GetFileName(mediaInfo.SavePath), CompressionLevel.NoCompression);
@@ -178,7 +187,8 @@ public class ExternalLinkService : CrudServiceBase<
                     logger.LogWarning("媒体文件不存在，跳过：{SavePath}（MediaId={MediaId}）", mediaInfo.SavePath, mediaInfo.Id);
                 }
 
-                stringBuilder.AppendLine($"{Path.Combine(returnDownloadUrlPrefix, mediaInfo.SavePath.Replace(replaceUrlPrefix, string.Empty).Replace("\\", "/"))}");
+                stringBuilder.AppendLine(MediaStorageHelper.BuildDownloadUrl(
+                    mediaInfo.SavePath, returnDownloadUrlPrefix, replaceUrlPrefix, mediaSpoolService.DownloadUrlPrefix));
                 mediaInfo.IsExternalLinkGenerated = true;
             }
 
@@ -274,10 +284,17 @@ public class ExternalLinkService : CrudServiceBase<
 
                 // 经围栏解析后删除，防止被篡改的历史路径越出媒体根目录
                 var mediaRoot = await configurationInfoRepository.GetConfigurationInfoValue("SaveDrive", string.Empty);
+                var mediaSpoolService = scope.ServiceProvider.GetRequiredService<IMediaSpoolService>();
                 foreach (var item in medias)
                 {
                     if (item != null && !string.IsNullOrWhiteSpace(item.SavePath))
                     {
+                        if (MediaStorageHelper.IsRemotePath(item.SavePath))
+                        {
+                            await mediaSpoolService.DeleteAsync(item.SavePath);
+                            continue;
+                        }
+
                         try
                         {
                             SpaceHelper.DeleteFile(MediaPathGuard.ResolveContainedPath(mediaRoot, item.SavePath!));

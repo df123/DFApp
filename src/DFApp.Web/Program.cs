@@ -123,6 +123,11 @@ public class Program
             // 下载器取回保护（单例）：空间清理时跳过已下发下载器但未确认取回的媒体
             builder.Services.AddSingleton<DFApp.Web.Services.Media.MediaRetrievalTracker>();
 
+            // ia 媒体溢出中转配置与服务（单例）
+            builder.Services.Configure<DFApp.Web.Services.Media.MediaSpoolOptions>(
+                builder.Configuration.GetSection(DFApp.Web.Services.Media.MediaSpoolOptions.SectionName));
+            builder.Services.AddSingleton<DFApp.Web.Services.Media.IMediaSpoolService, DFApp.Web.Services.Media.MediaSpoolService>();
+
             // 配置应用服务
             builder.Services.AddScoped<DFApp.Web.Services.TG.TGLoginService>();
             builder.Services.AddScoped<DFApp.Web.Services.Account.AccountAppService>();

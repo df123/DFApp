@@ -31,31 +31,27 @@ public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, C
     private readonly MediaMapper _mapper = new();
     private readonly IConfigurationInfoRepository _configRepository;
     private readonly MediaRetrievalTracker _retrievalTracker;
+    private readonly IMediaSpoolService _mediaSpoolService;
     private readonly ISqlSugarRepository<MediaExternalLink, long> _externalLinkRepository;
     private readonly ISqlSugarRepository<MediaExternalLinkMediaIds, long> _externalLinkMediaIdRepository;
 
     /// <summary>
     /// 构造函数
     /// </summary>
-    /// <param name="currentUser">当前用户</param>
-    /// <param name="permissionChecker">权限检查器</param>
-    /// <param name="repository">仓储接口</param>
-    /// <param name="configRepository">配置仓储（读取下载 URL 前缀）</param>
-    /// <param name="retrievalTracker">下载器取回保护（清理时跳过未取回媒体）</param>
-    /// <param name="externalLinkRepository">外链仓储（判断媒体是否仍被有效外链引用）</param>
-    /// <param name="externalLinkMediaIdRepository">外链媒体关联仓储</param>
     public MediaInfoService(
         ICurrentUser currentUser,
         IPermissionChecker permissionChecker,
         ISqlSugarRepository<MediaInfo, long> repository,
         IConfigurationInfoRepository configRepository,
         MediaRetrievalTracker retrievalTracker,
+        IMediaSpoolService mediaSpoolService,
         ISqlSugarRepository<MediaExternalLink, long> externalLinkRepository,
         ISqlSugarRepository<MediaExternalLinkMediaIds, long> externalLinkMediaIdRepository)
         : base(currentUser, permissionChecker, repository)
     {
         _configRepository = configRepository;
         _retrievalTracker = retrievalTracker;
+        _mediaSpoolService = mediaSpoolService;
         _externalLinkRepository = externalLinkRepository;
         _externalLinkMediaIdRepository = externalLinkMediaIdRepository;
     }
@@ -111,10 +107,11 @@ public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, C
 
         var items = entities.Select(e => new MediaDownloadNotificationDto
         {
-            FileName = Path.GetFileName(e.SavePath),
+            FileName = MediaStorageHelper.GetFileName(e.SavePath),
             FileSize = e.Size,
             MimeType = e.MimeType,
-            DownloadUrl = BuildDownloadUrl(e.SavePath, returnPrefix, replacePrefix),
+            DownloadUrl = MediaStorageHelper.BuildDownloadUrl(
+                e.SavePath, returnPrefix, replacePrefix, _mediaSpoolService.DownloadUrlPrefix),
             SourceType = "Telegram",
             SourceId = e.Id,
             ChatId = e.ChatId,
@@ -171,8 +168,15 @@ public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, C
 
         if (!string.IsNullOrWhiteSpace(entity.SavePath))
         {
-            // 经围栏解析后删除，防止被篡改的历史路径越出媒体根目录
-            SpaceHelper.DeleteFile(await ResolveMediaFilePathAsync(entity.SavePath));
+            if (MediaStorageHelper.IsRemotePath(entity.SavePath))
+            {
+                await _mediaSpoolService.DeleteAsync(entity.SavePath);
+            }
+            else
+            {
+                // 经围栏解析后删除，防止被篡改的历史路径越出媒体根目录
+                SpaceHelper.DeleteFile(await ResolveMediaFilePathAsync(entity.SavePath));
+            }
         }
 
         return true;
@@ -214,6 +218,19 @@ public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, C
                 continue;
             }
 
+            if (MediaStorageHelper.IsRemotePath(media.SavePath))
+            {
+                if (await _mediaSpoolService.DeleteAsync(media.SavePath))
+                {
+                    deleted++;
+                }
+                else
+                {
+                    noFile++;
+                }
+                continue;
+            }
+
             // 经围栏解析后删除，路径越出媒体根目录的记录不处理
             string fullPath;
             try
@@ -240,17 +257,12 @@ public class MediaInfoService : CrudServiceBase<MediaInfo, long, MediaInfoDto, C
     }
 
     /// <summary>
-    /// 生成 Apache 外链下载 URL，逻辑与 ListenTelegramService 推送通知一致
+    /// 解析远端媒体对应的外部下载地址（仅针对 ia:// 路径）
     /// </summary>
-    private static string BuildDownloadUrl(string savePath, string? returnPrefix, string? replacePrefix)
+    public string ResolveRemoteDownloadUrl(string savePath)
     {
-        if (string.IsNullOrWhiteSpace(returnPrefix) || string.IsNullOrWhiteSpace(replacePrefix))
-        {
-            return string.Empty;
-        }
-
-        var relative = savePath.Replace(replacePrefix, string.Empty).Replace("\\", "/");
-        return Path.Combine(returnPrefix, relative.TrimStart('/')).Replace("\\", "/");
+        return MediaStorageHelper.BuildDownloadUrl(
+            savePath, null, null, _mediaSpoolService.DownloadUrlPrefix);
     }
 
     /// <summary>
