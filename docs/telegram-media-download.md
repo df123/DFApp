@@ -99,3 +99,9 @@
 - **现象**：`k20` 端 `DFApp.Downloader` 虽已完成并清理 46 个媒体，但另有 49 个大视频停在 `Downloading` 且 `0 KB/s`、`pending=0`，`cc` 积压 12 GB，且日志无失败/切线/看门狗重启记录。
 - **根因**：`DownloadEngine` 的 `catch (OperationCanceledException)` 及 `e.Cancelled` 回调未校验外部取消令牌，将网络/HTTP 超时误判为正常取消；取消回调清除了 `_lastProgressAt` 而 DB 状态仍为 `Downloading`，导致 `StallWatchdogAsync` 跳过这些僵尸记录。
 - **修复**：详见 `DFApp.Downloader/README.md`（区分主动取消与超时失败并上报路线故障；调优 `BlockTimeout=30s`、`HttpClientTimeout=30m`、`MaxTryAgainOnFailure=5`；看门狗新增孤儿 `Downloading` 自愈；失败重试改为 `MaxDownloadRetries=6` + 线性退避入队）。
+
+## 十二、2026-12-23 修复：直连 Socket 标记 DSCP CS6 绕过路由器嗅探回落 CDN
+
+- **现象**：`k20` 标记为 `Direct` 的下载连接实测 TCP RTT 仅 `2–5 ms`，`cc` 端无家用宽带直连 IP、全部来自 Cloudflare 边缘 IP。
+- **根因**：WR30U 路由器 Xray 入站 `sniffing` 启用了 `destOverride` 且 `routeOnly: false`，嗅探 TLS SNI（`downcc.bdbfbp.top`）后将目标地址从直连 IP 改写回域名，命中 `dfapp-download-direct` 后重新解析到 Cloudflare，导致 `Direct` 与 `Cdn` 两条路线实际都走 CF。
+- **修复**：在 `DownloaderSettings` 新增 `DirectSocketDscp`（0–63，默认不标记）；`DownloadRouteSelector.ApplyDirectSocketOptions` 在 `Direct` 下载与 TCP 探测 Socket 上设置 `IP_TOS = dscp << 2`。`k20` 端配置 `"DirectSocketDscp": 48`（`CS6`）以命中路由器既有 `nftables` 旁路规则；部署后实测 `k20` RTT 恢复为 `~195–202 ms`、`cc` 端全部下载流均直连来自 `220.198.98.140`。

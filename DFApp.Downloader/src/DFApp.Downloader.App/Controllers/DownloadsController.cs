@@ -180,6 +180,11 @@ public class DownloadsController : ControllerBase
             }
         }
 
+        if (newSettings.DirectSocketDscp.HasValue && (newSettings.DirectSocketDscp.Value < 0 || newSettings.DirectSocketDscp.Value > 63))
+        {
+            return BadRequest(new { message = "DirectSocketDscp 必须在 0-63 之间（0 表示不标记，48 为 CS6）" });
+        }
+
         // 更新内存中的设置；掩码哨兵表示"未修改"，避免回显值原样写回覆盖真实密码
         _settings.DfAppUrl = newSettings.DfAppUrl;
         _settings.DfAppUsername = newSettings.DfAppUsername;
@@ -199,6 +204,10 @@ public class DownloadsController : ControllerBase
         _settings.PreferIPv4 = newSettings.PreferIPv4;
         _settings.EnableRouteFailover = newSettings.EnableRouteFailover;
         _settings.DirectHostOverrides = normalizedOverrides;
+        if (newSettings.DirectSocketDscp.HasValue)
+        {
+            _settings.DirectSocketDscp = newSettings.DirectSocketDscp.Value;
+        }
 
         // 保存到文件
         var settingsPath = Path.Combine(AppContext.BaseDirectory, "settings.json");

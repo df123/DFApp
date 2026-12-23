@@ -126,6 +126,7 @@ dotnet run --project src/DFApp.Downloader.App
 - **超时与取消严格区分**：`DownloadEngine` 的 `SubmitDownloadAsync`、`ExecuteDownloadAsync`（含 `DownloadFileCompleted` 的 `e.Cancelled` 回调）仅在外部 `cancellationToken` 真正取消时判定为 `Canceled`；其余因网络/HTTP 超时或下载库内部取消触发的 `OperationCanceledException` / `e.Cancelled` 统一按 `Failed` 处理，上报 `DownloadRouteSelector.ReportRouteIssue` 触发线路评估切换与自动重试。
 - **下载库超时调优**：在 `Downloader` 5.10.2 配置中放宽 `BlockTimeout` 至 `30000` ms（默认 5000 ms）、`HttpClientTimeout` 至 `1800000` ms（30 分钟，默认 100 秒）、`MaxTryAgainOnFailure` 至 `5`，减少慢速大视频误超时，真正卡死仍由 6 分钟无进度看门狗接管。
 - **看门狗孤儿自愈与退避重试**：`DownloadEngine` 暴露 `IsItemActive(itemId)`；`DownloadManager.StallWatchdogAsync` 若发现数据库状态为 `Downloading` 但引擎已无活跃登记且超过 30 秒宽限期，则自动清理临时文件并重新入队；`MaxDownloadRetries` 提升至 `6` 并改为线性退避延迟入队（15s / 30s / 45s / 60s / 60s / 60s）。
+- **直连 Socket DSCP 旁路（`DirectSocketDscp`）**：新增可空配置 `DirectSocketDscp`（0–63，`null` 或 `0` 表示不标记），在 `Direct` 线路的下载与 TCP 探测 Socket 上通过 `IP_TOS` 写入 DSCP 值（`dscp << 2`）。`k20` 上配置为 `48`（`CS6`），以命中 WR30U 路由器既有 `nftables` TPROXY 旁路规则，避免 Xray `routeOnly: false` 将直连 IP 嗅探改写回 Cloudflare，确保 `Direct` 与 `Cdn` 真正走两条独立线路。
 
 ## 运行时文件
 

@@ -61,4 +61,10 @@ public class DownloaderSettings
 
     /// <summary>域名到直连源站 IPv4 的映射表（保留 TLS SNI，实现直连源站校验与故障回退）</summary>
     public Dictionary<string, string> DirectHostOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 直连源站（Direct）Socket 标记的 IPv4 DSCP 值（0-63，如 48 即 CS6，用于命中路由器 TPROXY 旁路规则；
+    /// null 或 0 表示不标记）
+    /// </summary>
+    public int? DirectSocketDscp { get; set; }
 }

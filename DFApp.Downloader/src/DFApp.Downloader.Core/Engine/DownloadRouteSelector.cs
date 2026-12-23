@@ -304,9 +304,31 @@ public class DownloadRouteSelector
         return result;
     }
 
-    private static async Task<bool> ProbeTcpAsync(IPAddress ip, int port, CancellationToken cancellationToken)
+    /// <summary>
+    /// 为直连源站 IPv4 Socket 应用 DSCP 标记（如 CS6=48），绕过路由器透明代理避免域名嗅探回落至 CDN
+    /// </summary>
+    internal void ApplyDirectSocketOptions(Socket socket)
+    {
+        var dscp = _settings.DirectSocketDscp;
+        if (dscp is not (> 0 and <= 63) || socket.AddressFamily != AddressFamily.InterNetwork)
+        {
+            return;
+        }
+
+        try
+        {
+            socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.TypeOfService, dscp.Value << 2);
+        }
+        catch (SocketException ex)
+        {
+            _logger.LogWarning(ex, "设置直连 Socket DSCP({Dscp}) 失败", dscp.Value);
+        }
+    }
+
+    private async Task<bool> ProbeTcpAsync(IPAddress ip, int port, CancellationToken cancellationToken)
     {
         using var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        ApplyDirectSocketOptions(socket);
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(ProbeTimeout);
         try

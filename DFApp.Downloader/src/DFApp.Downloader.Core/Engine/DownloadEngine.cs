@@ -407,6 +407,10 @@ public class DownloadEngine
                 foreach (var ip in addresses)
                 {
                     var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    if (route == DownloadRouteKind.Direct)
+                    {
+                        _routeSelector.ApplyDirectSocketOptions(socket);
+                    }
                     try
                     {
                         using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token);
