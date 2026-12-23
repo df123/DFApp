@@ -105,3 +105,12 @@
 - **现象**：`k20` 标记为 `Direct` 的下载连接实测 TCP RTT 仅 `2–5 ms`，`cc` 端无家用宽带直连 IP、全部来自 Cloudflare 边缘 IP。
 - **根因**：WR30U 路由器 Xray 入站 `sniffing` 启用了 `destOverride` 且 `routeOnly: false`，嗅探 TLS SNI（`downcc.bdbfbp.top`）后将目标地址从直连 IP 改写回域名，命中 `dfapp-download-direct` 后重新解析到 Cloudflare，导致 `Direct` 与 `Cdn` 两条路线实际都走 CF。
 - **修复**：在 `DownloaderSettings` 新增 `DirectSocketDscp`（0–63，默认不标记）；`DownloadRouteSelector.ApplyDirectSocketOptions` 在 `Direct` 下载与 TCP 探测 Socket 上设置 `IP_TOS = dscp << 2`。`k20` 端配置 `"DirectSocketDscp": 48`（`CS6`）以命中路由器既有 `nftables` 旁路规则；部署后实测 `k20` RTT 恢复为 `~195–202 ms`、`cc` 端全部下载流均直连来自 `220.198.98.140`。
+
+## 十三、2026-12-23 修复：打通 Aria2 下载完成自动推送至 Downloader（保留做种）
+
+- **背景**：此前 `cc` 线上 `aria2ws` 误配为 `ws://127.0.01:6800/jsonrpc` 且缺少 `Aria2ApachePathPrefix`，同时 `Aria2Manager.NotifyDownloaderAsync` 仅取首个文件的纯文件名、误用 `taskDto.TotalLength` 且无防重与 MIME 推断。
+- **修复**：
+  - **SQL 修正脚本**：新增 `sql/33-fix-aria2ws-localhost.sql`，幂等修正 `aria2ws` 中 `127.0.01` → `127.0.0.1`。
+  - **配置复用**：`Aria2Manager.NotifyDownloaderAsync` 优先读取 `Aria2BtDownloadUrlPrefix`（缺失时回退 `Aria2ApachePathPrefix`），并读取 `replaceString` 作为 Apache 暴露目录剥离前缀。
+  - **多文件逐个推送与安全编码**：跳过未选中（`Selected != true`）、空文件（`Length <= 0`）、`[METADATA]` 及 `.torrent` 元数据文件；保留子目录并逐段 `Uri.EscapeDataString` 编码（拒绝越出前缀或含 `..` 的路径）；`FileSize` 使用单文件 `Length`、`SourceId` 使用 `FilesItem.Id`、`MimeType` 按扩展名推断。
+  - **防做种重复推送与保留做种**：在插入 `TellStatusResult` 前按 `GID` 判重，避免 BT 任务先触发 `OnBtDownloadComplete` 后、做种结束再次触发 `OnDownloadComplete` 时重复推送；下载器仅对 `SourceType == "Telegram"` 删除远程文件，`Aria2` 任务拉回后保留 `cc` 端文件继续做种。

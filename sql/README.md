@@ -60,6 +60,7 @@
 | 30 | `fix-ev-mileage-record-id-format.sql` | 修复里程快照表 Id 存储格式 |
 | 31 | `add-downloader-account-table.sql` | 新增下载器登录账号表（变更记录，CodeFirst 自动建表） |
 | 32 | `cleanup-soft-deleted-bookkeeping-categories.sql` | 清理记账分类表 ABP 迁移遗留的软删除数据 |
+| 33 | `fix-aria2ws-localhost.sql` | 修正 aria2ws 配置中 127.0.01 拼写为 127.0.0.1 |
 
 ## 使用说明
 
