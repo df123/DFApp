@@ -77,7 +77,7 @@ public class DownloadManager : IAsyncDisposable
     private static readonly TimeSpan SpeedSampleRetention = TimeSpan.FromDays(30);
 
     // 下载失败最大自动重试次数：重试超过该次数后标记 Failed，需用户手动处理
-    private const int MaxDownloadRetries = 3;
+    private const int MaxDownloadRetries = 6;
 
     /// <summary>全局状态变化事件</summary>
     public event Action? OnStateChanged;
@@ -641,11 +641,11 @@ public class DownloadManager : IAsyncDisposable
             item.UpdatedAt = DateTime.UtcNow;
             db.Updateable(item).ExecuteCommand();
 
-            _pendingQueue.Enqueue(item.Id);
-            _queueSignal.Release();
+            var delaySeconds = Math.Min(60, 15 * item.RetryCount);
+            ScheduleDelayedEnqueue(item.Id, TimeSpan.FromSeconds(delaySeconds));
 
-            _logger.LogWarning("下载失败，自动重试（第 {RetryCount}/{MaxRetries} 次）: {FileName}, 错误: {Error}",
-                item.RetryCount, MaxDownloadRetries, item.FileName, errorMessage);
+            _logger.LogWarning("下载失败，{DelaySeconds} 秒后自动重试（第 {RetryCount}/{MaxRetries} 次）: {FileName}, 错误: {Error}",
+                delaySeconds, item.RetryCount, MaxDownloadRetries, item.FileName, errorMessage);
             OnStateChanged?.Invoke();
         }
         else
@@ -659,6 +659,26 @@ public class DownloadManager : IAsyncDisposable
                 item.RetryCount, item.FileName, errorMessage);
             OnStateChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// 延迟将重试任务放回等待队列，避免抖动时段立刻打满重试次数
+    /// </summary>
+    private void ScheduleDelayedEnqueue(int itemId, TimeSpan delay)
+    {
+        var ct = _processCts?.Token ?? CancellationToken.None;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, ct);
+                _pendingQueue.Enqueue(itemId);
+                _queueSignal.Release();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
     }
 
     /// <summary>
@@ -784,10 +804,23 @@ public class DownloadManager : IAsyncDisposable
 
                 foreach (var item in downloading)
                 {
-                    // 无进度时间戳（例如刚启动尚未收到事件）则跳过本轮
+                    // 孤儿自愈：DB 处于 Downloading 但引擎已无活跃登记（且已超过 30 秒完成态写入宽限），
+                    // 直接清理临时文件并重新入队，防止任务永久僵尸化
+                    if (!_downloadEngine.IsItemActive(item.Id))
+                    {
+                        if ((now - item.UpdatedAt).TotalSeconds >= 30)
+                        {
+                            _logger.LogWarning("检测到孤儿下载任务（引擎无活跃登记），重新入队: {FileName}（ID {Id}）",
+                                item.FileName, item.Id);
+                            RestartStalledItem(db, item);
+                        }
+                        continue;
+                    }
+
+                    // 无进度时间戳（例如刚启动尚未收到事件）则以 UpdatedAt 兜底
                     if (!_lastProgressAt.TryGetValue(item.Id, out var last))
                     {
-                        continue;
+                        last = item.UpdatedAt;
                     }
 
                     var idleMinutes = (now - last).TotalMinutes;

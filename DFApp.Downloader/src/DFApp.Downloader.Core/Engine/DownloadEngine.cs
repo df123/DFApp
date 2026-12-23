@@ -144,9 +144,19 @@ public class DownloadEngine
                     (outcome, failureMessage) = await executeTask;
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (entry.Cts.IsCancellationRequested)
             {
                 _logger.LogInformation("下载已取消: {FileName}", item.FileName);
+            }
+            catch (OperationCanceledException ex)
+            {
+                _logger.LogWarning(ex, "下载超时（非主动取消）: {FileName}", item.FileName);
+                outcome = DownloadOutcome.Failed;
+                failureMessage = $"下载超时: {ex.Message}";
+                if (entry.RouteAssigned && !entry.RestartRequested)
+                {
+                    _routeSelector.ReportRouteIssue(item.DownloadUrl, entry.Route, failureMessage);
+                }
             }
             catch (Exception ex)
             {
@@ -273,7 +283,15 @@ public class DownloadEngine
         {
             if (e.Cancelled)
             {
-                tcs.TrySetCanceled();
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    tcs.TrySetCanceled(cancellationToken);
+                }
+                else
+                {
+                    // 下载库内部超时或中断也可能标记 Cancelled，不能误判为用户主动取消
+                    tcs.TrySetException(e.Error ?? new TimeoutException("下载库内部超时或连接中断导致取消"));
+                }
             }
             else if (e.Error != null)
             {
@@ -294,10 +312,20 @@ public class DownloadEngine
             _routeSelector.ReportRouteSuccess(item.DownloadUrl, route);
             return (DownloadOutcome.Success, null);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             _logger.LogInformation("下载已取消: {FileName}", item.FileName);
             return (DownloadOutcome.Canceled, null);
+        }
+        catch (OperationCanceledException ex)
+        {
+            var reason = $"下载超时（{ex.Message}）";
+            _logger.LogWarning(ex, "下载超时 [{Route}]: {FileName}", route, item.FileName);
+            if (!entry.RestartRequested)
+            {
+                _routeSelector.ReportRouteIssue(item.DownloadUrl, route, reason);
+            }
+            return (DownloadOutcome.Failed, reason);
         }
         catch (Exception ex)
         {
@@ -326,7 +354,11 @@ public class DownloadEngine
             ChunkCount = chunkCount,
             ParallelDownload = true,
             ParallelCount = chunkCount,
-            MaxTryAgainOnFailure = 3,
+            MaxTryAgainOnFailure = 5,
+            // 单块读取超时放宽至 30 秒，减少跨境丢包重传导致的误超时
+            BlockTimeout = 30_000,
+            // HttpClient 总超时放宽至 30 分钟，避免慢速大视频被默认 100 秒强杀；卡死仍由 6 分钟无进度看门狗接管
+            HttpClientTimeout = 1_800_000,
             // 禁用系统代理并通过 ConnectCallback 实现直连源站 IPv4 与 CDN IPv4 切换（保留 TLS SNI）
             CustomHttpMessageHandlerFactory = () => CreateHttpHandler(route)
         };
@@ -398,6 +430,11 @@ public class DownloadEngine
             }
         };
     }
+
+    /// <summary>
+    /// 判断指定任务是否仍在引擎活跃登记中（含排队等待并发槽位与正在执行）
+    /// </summary>
+    public bool IsItemActive(int itemId) => _activeDownloads.ContainsKey(itemId);
 
     /// <summary>
     /// 实际占用并发槽位正在下载的任务数

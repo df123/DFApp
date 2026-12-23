@@ -121,6 +121,12 @@ dotnet run --project src/DFApp.Downloader.App
 - **并发与重启保护**：`DownloadEngine` 防重入并精确清理登记、`ActiveDownloadCount` 按实际占用信号量槽位计数；看门狗重启等待旧任务彻底退出释放槽位与临时文件句柄后再重新入队，取消宽限期 1 分钟，普通取消清理速度采样避免幽灵速度。
 - **移动端适配与界面重构**：重写 `web/` 全站为现代浅色卡片风格 + 移动端毛玻璃顶栏与底部 5 格 TabBar，适配 iPhone 17 标准版（安全区与防聚焦放大）与 Redmi K70 标准版（2 列 KPI / 2 列瀑布流 / 卡片化任务列表 / 内置 HTML5 视频播放器），并在仪表盘与设置页内置线路监控与配置入口。
 
+## 2026-12-23 修复：网络超时误判取消与僵尸任务自愈
+
+- **超时与取消严格区分**：`DownloadEngine` 的 `SubmitDownloadAsync`、`ExecuteDownloadAsync`（含 `DownloadFileCompleted` 的 `e.Cancelled` 回调）仅在外部 `cancellationToken` 真正取消时判定为 `Canceled`；其余因网络/HTTP 超时或下载库内部取消触发的 `OperationCanceledException` / `e.Cancelled` 统一按 `Failed` 处理，上报 `DownloadRouteSelector.ReportRouteIssue` 触发线路评估切换与自动重试。
+- **下载库超时调优**：在 `Downloader` 5.10.2 配置中放宽 `BlockTimeout` 至 `30000` ms（默认 5000 ms）、`HttpClientTimeout` 至 `1800000` ms（30 分钟，默认 100 秒）、`MaxTryAgainOnFailure` 至 `5`，减少慢速大视频误超时，真正卡死仍由 6 分钟无进度看门狗接管。
+- **看门狗孤儿自愈与退避重试**：`DownloadEngine` 暴露 `IsItemActive(itemId)`；`DownloadManager.StallWatchdogAsync` 若发现数据库状态为 `Downloading` 但引擎已无活跃登记且超过 30 秒宽限期，则自动清理临时文件并重新入队；`MaxDownloadRetries` 提升至 `6` 并改为线性退避延迟入队（15s / 30s / 45s / 60s / 60s / 60s）。
+
 ## 运行时文件
 
 程序运行时会在同目录生成以下文件：

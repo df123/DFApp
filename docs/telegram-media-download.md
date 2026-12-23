@@ -93,3 +93,9 @@
 - **修复**：
   - `MediaInfoService` 标注 `[OwnerCheckDisabledForSharedData]` 并将 `RequireOwnerCheck => false`，权限隔离继续由 Controller 层 `DFApp.Medias.*` 保证；`ExternalLinkService` 读取 `MediaInfo` 时同步去掉 `FilterOwnedListAsync`。
   - `MediaPathGuard` 新增 `BuildAllowedRoots(...)` 与多根目录 `ResolveContainedPath(...)`：优先使用 `SavePhotoPathPrefix`、`SaveVideoPathPrefix`、`ReplaceUrlPrefix`（含照片目录非根父级）作为白名单，仅在前缀均为空时回退 `SaveDrive`；解析相对路径时先按工作目录解析并校验是否落在白名单内，再尝试相对各根目录补全。
+
+## 十一、2026-12-23 修复：下载器超时误判取消与僵尸任务自愈
+
+- **现象**：`k20` 端 `DFApp.Downloader` 虽已完成并清理 46 个媒体，但另有 49 个大视频停在 `Downloading` 且 `0 KB/s`、`pending=0`，`cc` 积压 12 GB，且日志无失败/切线/看门狗重启记录。
+- **根因**：`DownloadEngine` 的 `catch (OperationCanceledException)` 及 `e.Cancelled` 回调未校验外部取消令牌，将网络/HTTP 超时误判为正常取消；取消回调清除了 `_lastProgressAt` 而 DB 状态仍为 `Downloading`，导致 `StallWatchdogAsync` 跳过这些僵尸记录。
+- **修复**：详见 `DFApp.Downloader/README.md`（区分主动取消与超时失败并上报路线故障；调优 `BlockTimeout=30s`、`HttpClientTimeout=30m`、`MaxTryAgainOnFailure=5`；看门狗新增孤儿 `Downloading` 自愈；失败重试改为 `MaxDownloadRetries=6` + 线性退避入队）。
