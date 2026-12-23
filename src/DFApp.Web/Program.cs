@@ -135,7 +135,6 @@ public class Program
             builder.Services.AddScoped<DFApp.Web.Services.Rss.RssSourceAppService>();
             builder.Services.AddScoped<DFApp.Web.Services.Rss.RssWordSegmentAppService>();
             builder.Services.AddScoped<DFApp.Web.Services.Rss.RssMirrorItemAppService>();
-            builder.Services.AddScoped<DFApp.Web.Services.Rss.RssFetchService>();
             builder.Services.AddSingleton<DFApp.Web.Services.Rss.WordWorkspace>();
             builder.Services.AddScoped<DFApp.Web.Services.Rss.IWordSegmentService>(s => s.GetRequiredService<DFApp.Web.Services.Rss.WordWorkspace>().Engine);
             builder.Services.AddScoped<DFApp.Web.Services.Rss.WordRebuildService>();

@@ -78,7 +78,6 @@ export const navGroups: NavGroup[] = [
     children: [
       { path: "/download-subscription/aria2", title: "Aria2管理" },
       { path: "/download-subscription/download-manage", title: "下载管理" },
-      { path: "/download-subscription/rss", title: "RSS阅读器" },
       { path: "/download-subscription/rss-sources", title: "RSS源" },
       { path: "/download-subscription/rss-mirror-items", title: "RSS镜像" },
       { path: "/download-subscription/rss-word-segments", title: "分词统计" },

@@ -1181,14 +1181,6 @@ export default {
       }
     },
     {
-      path: "/download-subscription/rss",
-      name: "Rss",
-      component: () => import("@/views/rss/index.vue"),
-      meta: {
-        title: "RSS阅读器"
-      }
-    },
-    {
       path: "/download-subscription/rss-sources",
       name: "RssSources",
       component: () => import("@/views/rss-mirror/sources/index.vue"),

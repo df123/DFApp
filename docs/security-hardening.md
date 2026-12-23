@@ -83,7 +83,7 @@ export Jwt__SecretKey='至少32字节的随机密钥'
 ### SSRF 出站防护（高危）
 
 - 新增 `Infrastructure/SsrfGuard`：仅允许 http/https、拒绝 userinfo、拒绝内网/回环/链路本地/唯一本地/CGNAT 地址（含云元数据 169.254.169.254）；校验发生在建立连接时（对实际连接 IP 判定，防 DNS 重绑定）；重定向关闭自动跟随，由 `SafeGetAsync` 逐跳校验。
-- 接入点：`RssFetchService.FetchRssFeed`、`RssMirrorFetchJob.FetchRssSource`、`Aria2Service` 两处 torrent 下载。
+- 接入点：`RssMirrorFetchJob.FetchRssSource`、`Aria2Service` 两处 torrent 下载（原 `RssFetchService.FetchRssFeed` 已随「RSS阅读器」下线移除）。
 - 已知取舍：RSS 抓取的代理功能保留（属运营者配置，受权限保护）。走代理时目标解析发生在代理侧，本端对目标的校验为尽力而为（直连场景为强制）。
   如需彻底消除该面，需下线代理功能——待业务确认。
 
