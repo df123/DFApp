@@ -128,6 +128,12 @@ dotnet run --project src/DFApp.Downloader.App
 - **看门狗孤儿自愈与退避重试**：`DownloadEngine` 暴露 `IsItemActive(itemId)`；`DownloadManager.StallWatchdogAsync` 若发现数据库状态为 `Downloading` 但引擎已无活跃登记且超过 30 秒宽限期，则自动清理临时文件并重新入队；`MaxDownloadRetries` 提升至 `6` 并改为线性退避延迟入队（15s / 30s / 45s / 60s / 60s / 60s）。
 - **直连 Socket DSCP 旁路（`DirectSocketDscp`）**：新增可空配置 `DirectSocketDscp`（0–63，`null` 或 `0` 表示不标记），在 `Direct` 线路的下载与 TCP 探测 Socket 上通过 `IP_TOS` 写入 DSCP 值（`dscp << 2`）。`k20` 上配置为 `48`（`CS6`），以命中 WR30U 路由器既有 `nftables` TPROXY 旁路规则，避免 Xray `routeOnly: false` 将直连 IP 嗅探改写回 Cloudflare，确保 `Direct` 与 `Cdn` 真正走两条独立线路。
 
+## 2026-12-24 更新：晚高峰静默时段、双线并行与缓冲/分片调优
+
+- **晚高峰静默时段（仅入队不下载）**：新增 `EnableQuietHours`、`QuietHoursStart`、`QuietHoursEnd`（本机时区 `HH:mm`，支持跨午夜）。`k20` 设为 `18:00-23:59`：静默期内照常接收 SignalR 通知与补漏同步写入 `Pending`；进入静默期时自动暂停活跃下载并重置回 `Pending`（不扣重试次数、不触发线路冷却）；静默结束自动恢复消费队列；仪表盘 Hero 区同步展示静默提示徽章。
+- **双线并行下载（`EnableDualRouteParallel`）**：配置了 `DirectHostOverrides` 的域名，2 个并发下载文件分别分配给 `Direct`（源站 IPv4）与 `Cdn`（Cloudflare IPv4），**两路均打 `DSCP CS6` 绕过路由器 Xray 直出 WAN（均不经 `ia` 代理）**；单路卡死或连续失败 2 次即进入 15 分钟冷却，期间并发槽自动交给健康路线。
+- **缓冲与分片调优**：`DownloadConfiguration.BufferBlockSize` 由默认 `1024`（1 KB）提升至 `65536`（64 KB）；`k20` 将 `MaxSegmentsPerFile` 调至 `4` 以降低超长单连接被 QoS 劣化的概率。
+
 ## 运行时文件
 
 程序运行时会在同目录生成以下文件：

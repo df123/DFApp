@@ -38,6 +38,10 @@ export interface DownloaderSettings {
   syncMissedOnStartup: boolean
   preferIPv4: boolean
   enableRouteFailover: boolean
+  enableDualRouteParallel?: boolean
+  enableQuietHours?: boolean
+  quietHoursStart?: string
+  quietHoursEnd?: string
   directHostOverrides: Record<string, string>
 }
 
@@ -49,11 +53,17 @@ export interface HostRouteStatus {
   cdnFailures: number
   lastSwitchedAtUtc?: string | null
   lastReason?: string | null
+  mode?: 'Parallel' | 'Failover' | string
+  activeDirect?: number
+  activeCdn?: number
+  directCooldownUntilUtc?: string | null
+  cdnCooldownUntilUtc?: string | null
 }
 
 export interface RoutesResponse {
   preferIPv4: boolean
   enableRouteFailover: boolean
+  enableDualRouteParallel?: boolean
   items: HostRouteStatus[]
 }
 
@@ -122,6 +132,9 @@ export interface GlobalStatus {
   totalDownloadedBytes: number
   videoCount: number
   routes?: HostRouteStatus[]
+  isQuietHours?: boolean
+  quietHoursWindow?: string | null
+  enableDualRouteParallel?: boolean
 }
 
 export interface ConnectionInfo {

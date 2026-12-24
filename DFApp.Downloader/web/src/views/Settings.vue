@@ -24,6 +24,10 @@ const settings = ref<DownloaderSettings>({
   syncMissedOnStartup: true,
   preferIPv4: true,
   enableRouteFailover: true,
+  enableDualRouteParallel: true,
+  enableQuietHours: false,
+  quietHoursStart: '18:00',
+  quietHoursEnd: '23:59',
   directHostOverrides: {},
 })
 
@@ -236,10 +240,33 @@ onUnmounted(() => {
           </div>
         </el-form-item>
 
+        <el-form-item label="双线并行下载">
+          <div class="switch-row">
+            <el-switch v-model="settings.enableDualRouteParallel" />
+            <span class="helper-text">不同文件同时走直连源站与 Cloudflare，单路连续异常冷却 15 分钟</span>
+          </div>
+        </el-form-item>
+
         <el-form-item label="卡死自动切线">
           <div class="switch-row">
             <el-switch v-model="settings.enableRouteFailover" />
-            <span class="helper-text">失败或卡死 3 分钟自动切换另一路</span>
+            <span class="helper-text">失败或卡死 6 分钟自动切换或冷却异常路线</span>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="晚高峰静默时段">
+          <div class="switch-row">
+            <el-switch v-model="settings.enableQuietHours" />
+            <span class="helper-text">静默期内仅接收新任务排队，不下载文件</span>
+          </div>
+        </el-form-item>
+
+        <el-form-item v-if="settings.enableQuietHours" label="静默时间段">
+          <div class="inline-row">
+            <el-input v-model="settings.quietHoursStart" placeholder="18:00" style="width: 100px" />
+            <span class="helper-text">至</span>
+            <el-input v-model="settings.quietHoursEnd" placeholder="23:59" style="width: 100px" />
+            <span class="helper-text">本机时间（HH:mm，支持跨午夜）</span>
           </div>
         </el-form-item>
 

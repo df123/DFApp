@@ -59,6 +59,18 @@ public class DownloaderSettings
     /// <summary>启用直连源站与 CDN 线路之间的故障/卡死自动切换</summary>
     public bool EnableRouteFailover { get; set; } = true;
 
+    /// <summary>启用双线并行下载：不同并发文件同时分配给直连源站与 Cloudflare（单路异常时自动冷却 15 分钟）</summary>
+    public bool EnableDualRouteParallel { get; set; } = true;
+
+    /// <summary>启用晚高峰静默时段：静默期内仅接收新任务入队，不下载文件</summary>
+    public bool EnableQuietHours { get; set; } = false;
+
+    /// <summary>静默时段开始时间（本机时区 HH:mm，含该分钟）</summary>
+    public string QuietHoursStart { get; set; } = "18:00";
+
+    /// <summary>静默时段结束时间（本机时区 HH:mm，含该分钟；支持跨午夜如 22:00-02:00）</summary>
+    public string QuietHoursEnd { get; set; } = "23:59";
+
     /// <summary>域名到直连源站 IPv4 的映射表（保留 TLS SNI，实现直连源站校验与故障回退）</summary>
     public Dictionary<string, string> DirectHostOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

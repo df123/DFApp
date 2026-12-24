@@ -185,6 +185,21 @@ public class DownloadsController : ControllerBase
             return BadRequest(new { message = "DirectSocketDscp 必须在 0-63 之间（0 表示不标记，48 为 CS6）" });
         }
 
+        var quietStart = string.IsNullOrWhiteSpace(newSettings.QuietHoursStart)
+            ? _settings.QuietHoursStart
+            : newSettings.QuietHoursStart.Trim();
+        var quietEnd = string.IsNullOrWhiteSpace(newSettings.QuietHoursEnd)
+            ? _settings.QuietHoursEnd
+            : newSettings.QuietHoursEnd.Trim();
+        if (newSettings.EnableQuietHours || !string.IsNullOrWhiteSpace(newSettings.QuietHoursStart) || !string.IsNullOrWhiteSpace(newSettings.QuietHoursEnd))
+        {
+            if (!TimeSpan.TryParseExact(quietStart, @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out _) ||
+                !TimeSpan.TryParseExact(quietEnd, @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out _))
+            {
+                return BadRequest(new { message = "静默时段格式必须为 HH:mm（例如 18:00 / 23:59）" });
+            }
+        }
+
         // 更新内存中的设置；掩码哨兵表示"未修改"，避免回显值原样写回覆盖真实密码
         _settings.DfAppUrl = newSettings.DfAppUrl;
         _settings.DfAppUsername = newSettings.DfAppUsername;
@@ -203,6 +218,10 @@ public class DownloadsController : ControllerBase
         _settings.SyncMissedOnStartup = newSettings.SyncMissedOnStartup;
         _settings.PreferIPv4 = newSettings.PreferIPv4;
         _settings.EnableRouteFailover = newSettings.EnableRouteFailover;
+        _settings.EnableDualRouteParallel = newSettings.EnableDualRouteParallel;
+        _settings.EnableQuietHours = newSettings.EnableQuietHours;
+        _settings.QuietHoursStart = quietStart;
+        _settings.QuietHoursEnd = quietEnd;
         _settings.DirectHostOverrides = normalizedOverrides;
         if (newSettings.DirectSocketDscp.HasValue)
         {
@@ -214,6 +233,7 @@ public class DownloadsController : ControllerBase
         var json = System.Text.Json.JsonSerializer.Serialize(_settings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
         System.IO.File.WriteAllText(settingsPath, json);
 
+        _manager.OnSettingsUpdated();
         return GetSettings();
     }
 
@@ -225,6 +245,7 @@ public class DownloadsController : ControllerBase
         {
             preferIPv4 = _settings.PreferIPv4,
             enableRouteFailover = _settings.EnableRouteFailover,
+            enableDualRouteParallel = _settings.EnableDualRouteParallel,
             items = _routeSelector.GetStatuses()
         });
     }

@@ -25,6 +25,7 @@ public class DownloadEngine
         public DownloadRouteKind Route = DownloadRouteKind.Cdn;
         public volatile bool RouteAssigned;
         public volatile bool RestartRequested;
+        public volatile bool QuietPauseRequested;
     }
 
     private readonly DownloaderSettings _settings;
@@ -53,6 +54,9 @@ public class DownloadEngine
 
     /// <summary>看门狗请求重启且旧任务已彻底退出释放槽位后触发</summary>
     public event Action<int>? OnDownloadRestartRequested;
+
+    /// <summary>因进入晚高峰静默时段被暂停并彻底退出后触发（重置为 Pending，不计失败/重试）</summary>
+    public event Action<int>? OnDownloadQuietPaused;
 
     /// <summary>下载被普通暂停/取消并彻底退出后触发（用于清理幽灵速度）</summary>
     public event Action<int>? OnDownloadCanceled;
@@ -132,9 +136,11 @@ public class DownloadEngine
 
                 if (abandoned)
                 {
-                    outcome = entry.RestartRequested ? DownloadOutcome.Canceled : DownloadOutcome.Failed;
+                    outcome = (entry.RestartRequested || entry.QuietPauseRequested)
+                        ? DownloadOutcome.Canceled
+                        : DownloadOutcome.Failed;
                     failureMessage = "下载挂起未响应取消，已强制放弃";
-                    if (entry.RouteAssigned)
+                    if (entry.RouteAssigned && !entry.QuietPauseRequested)
                     {
                         _routeSelector.ReportRouteIssue(item.DownloadUrl, entry.Route, failureMessage);
                     }
@@ -153,7 +159,7 @@ public class DownloadEngine
                 _logger.LogWarning(ex, "下载超时（非主动取消）: {FileName}", item.FileName);
                 outcome = DownloadOutcome.Failed;
                 failureMessage = $"下载超时: {ex.Message}";
-                if (entry.RouteAssigned && !entry.RestartRequested)
+                if (entry.RouteAssigned && !entry.RestartRequested && !entry.QuietPauseRequested)
                 {
                     _routeSelector.ReportRouteIssue(item.DownloadUrl, entry.Route, failureMessage);
                 }
@@ -176,11 +182,16 @@ public class DownloadEngine
                 }
 
                 var shouldRestart = entry.RestartRequested;
+                var quietPaused = entry.QuietPauseRequested;
                 entry.Cts.Dispose();
 
                 if (outcome == DownloadOutcome.Success)
                 {
                     OnDownloadCompleted?.Invoke(item.Id);
+                }
+                else if (quietPaused)
+                {
+                    OnDownloadQuietPaused?.Invoke(item.Id);
                 }
                 else if (shouldRestart)
                 {
@@ -209,6 +220,32 @@ public class DownloadEngine
         {
             entry.Cts.Cancel();
         }
+    }
+
+    /// <summary>
+    /// 进入静默时段时暂停全部活跃下载：标记 QuietPauseRequested 后取消，
+    /// 退出后由 OnDownloadQuietPaused 回调重置为 Pending（不扣重试次数、不触发线路冷却）
+    /// </summary>
+    public int PauseAllForQuietHours()
+    {
+        var count = 0;
+        foreach (var entry in _activeDownloads.Values)
+        {
+            if (entry.QuietPauseRequested)
+            {
+                continue;
+            }
+            entry.QuietPauseRequested = true;
+            try
+            {
+                entry.Cts.Cancel();
+                count++;
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+        return count;
     }
 
     /// <summary>
@@ -255,9 +292,11 @@ public class DownloadEngine
         OnDownloadStarted?.Invoke(item.Id);
 
         var route = DownloadRouteKind.Cdn;
+        var routeAcquired = false;
         if (Uri.TryCreate(item.DownloadUrl, UriKind.Absolute, out var uri))
         {
             route = await _routeSelector.SelectRouteForDownloadAsync(uri, cancellationToken);
+            routeAcquired = true;
         }
         entry.Route = route;
         entry.RouteAssigned = true;
@@ -321,7 +360,7 @@ public class DownloadEngine
         {
             var reason = $"下载超时（{ex.Message}）";
             _logger.LogWarning(ex, "下载超时 [{Route}]: {FileName}", route, item.FileName);
-            if (!entry.RestartRequested)
+            if (!entry.RestartRequested && !entry.QuietPauseRequested)
             {
                 _routeSelector.ReportRouteIssue(item.DownloadUrl, route, reason);
             }
@@ -330,7 +369,7 @@ public class DownloadEngine
         catch (Exception ex)
         {
             _logger.LogError(ex, "下载失败 [{Route}]: {FileName}", route, item.FileName);
-            if (!entry.RestartRequested)
+            if (!entry.RestartRequested && !entry.QuietPauseRequested)
             {
                 _routeSelector.ReportRouteIssue(item.DownloadUrl, route, ex.Message);
             }
@@ -339,6 +378,10 @@ public class DownloadEngine
         finally
         {
             service.DownloadFileCompleted -= onCompleted;
+            if (routeAcquired)
+            {
+                _routeSelector.ReleaseRoute(item.DownloadUrl, route);
+            }
         }
     }
 
@@ -354,6 +397,8 @@ public class DownloadEngine
             ChunkCount = chunkCount,
             ParallelDownload = true,
             ParallelCount = chunkCount,
+            // 缓冲从默认 1KB 提升至 64KB，减少高频异步读与回调开销
+            BufferBlockSize = 65536,
             MaxTryAgainOnFailure = 5,
             // 单块读取超时放宽至 30 秒，减少跨境丢包重传导致的误超时
             BlockTimeout = 30_000,
@@ -407,7 +452,8 @@ public class DownloadEngine
                 foreach (var ip in addresses)
                 {
                     var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                    if (route == DownloadRouteKind.Direct)
+                    // 凡配置了双路映射的域名，Direct 与 Cdn 均打 DSCP 绕过路由器 Xray，确保两路走各自独立 WAN 出口
+                    if (_routeSelector.TryGetDirectIp(host, out _))
                     {
                         _routeSelector.ApplyDirectSocketOptions(socket);
                     }

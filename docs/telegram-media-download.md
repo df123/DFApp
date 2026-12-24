@@ -114,3 +114,8 @@
   - **配置复用**：`Aria2Manager.NotifyDownloaderAsync` 优先读取 `Aria2BtDownloadUrlPrefix`（缺失时回退 `Aria2ApachePathPrefix`），并读取 `replaceString` 作为 Apache 暴露目录剥离前缀。
   - **多文件逐个推送与安全编码**：跳过未选中（`Selected != true`）、空文件（`Length <= 0`）、`[METADATA]` 及 `.torrent` 元数据文件；保留子目录并逐段 `Uri.EscapeDataString` 编码（拒绝越出前缀或含 `..` 的路径）；`FileSize` 使用单文件 `Length`、`SourceId` 使用 `FilesItem.Id`、`MimeType` 按扩展名推断。
   - **防做种重复推送与保留做种**：在插入 `TellStatusResult` 前按 `GID` 判重，避免 BT 任务先触发 `OnBtDownloadComplete` 后、做种结束再次触发 `OnDownloadComplete` 时重复推送；下载器仅对 `SourceType == "Telegram"` 删除远程文件，`Aria2` 任务拉回后保留 `cc` 端文件继续做种。
+
+## 十四、2026-12-24 更新：下载器晚高峰静默时段与双线并行下载
+
+- **晚高峰静默时段**：新增 `EnableQuietHours` / `QuietHoursStart` / `QuietHoursEnd`（`k20` 配置 `18:00-23:59`），静默期内仅接收通知排队为 `Pending`、暂停活跃任务且不计失败/重试，结束自动恢复。
+- **双线并行与调优**：新增 `EnableDualRouteParallel`，对 `downcc.bdbfbp.top` 的 2 个并发任务分别分配 `Direct`（源站 IPv4）与 `Cdn`（Cloudflare IPv4），两路均打 `DSCP CS6` 绕过路由器 Xray 直出 WAN；单路卡死或连续失败 2 次自动冷却 15 分钟。同时将 `BufferBlockSize` 提升至 `65536`（64 KB），`k20` `MaxSegmentsPerFile` 调至 `4`。详见 `DFApp.Downloader/README.md`。

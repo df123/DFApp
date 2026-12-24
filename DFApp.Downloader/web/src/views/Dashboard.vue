@@ -65,6 +65,13 @@ const formatShortTime = (iso?: string | null) => {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+const formatClockTime = (iso?: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 const fetchStatus = async () => {
   try {
     const { data } = await downloadApi.getStatus()
@@ -255,6 +262,9 @@ onUnmounted(() => {
           <span class="active-chip tabular-nums">
             活跃 {{ status.activeDownloads }} 个
           </span>
+          <span v-if="status.isQuietHours" class="quiet-chip tabular-nums">
+            静默中（{{ status.quietHoursWindow }}）· 仅排队
+          </span>
         </div>
 
         <div class="hero-speed-block">
@@ -304,12 +314,24 @@ onUnmounted(() => {
           <div class="route-info">
             <div class="route-host-row">
               <span class="route-host">{{ r.host }}</span>
-              <span class="route-badge" :class="r.activeRoute === 'Direct' ? 'direct' : 'cdn'">
+              <span v-if="r.mode === 'Parallel'" class="route-badge parallel">
+                双线并行
+              </span>
+              <span v-else class="route-badge" :class="r.activeRoute === 'Direct' ? 'direct' : 'cdn'">
                 {{ r.activeRoute === 'Direct' ? '直连源站' : 'Cloudflare' }}
               </span>
             </div>
             <div class="route-meta tabular-nums">
               源站 {{ r.directIp }}
+              <span v-if="r.mode === 'Parallel'">
+                · 活跃 直连{{ r.activeDirect ?? 0 }} / CF{{ r.activeCdn ?? 0 }}
+              </span>
+              <span v-if="r.directCooldownUntilUtc">
+                · 直连冷却至 {{ formatClockTime(r.directCooldownUntilUtc) }}
+              </span>
+              <span v-if="r.cdnCooldownUntilUtc">
+                · CF冷却至 {{ formatClockTime(r.cdnCooldownUntilUtc) }}
+              </span>
               <span v-if="r.directFailures > 0 || r.cdnFailures > 0">
                 · 异常 直连{{ r.directFailures }} / CF{{ r.cdnFailures }}
               </span>
@@ -321,6 +343,7 @@ onUnmounted(() => {
           </div>
 
           <el-button
+            v-if="r.mode !== 'Parallel'"
             size="small"
             plain
             round
@@ -658,6 +681,21 @@ onUnmounted(() => {
 .route-badge.cdn {
   background: #fef3c7;
   color: #b45309;
+}
+
+.route-badge.parallel {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.quiet-chip {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(254, 243, 199, 0.24);
+  color: #fef3c7;
+  border: 1px solid rgba(254, 243, 199, 0.45);
 }
 
 .route-meta {

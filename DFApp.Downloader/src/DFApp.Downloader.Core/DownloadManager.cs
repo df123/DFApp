@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -31,7 +32,10 @@ public record DownloaderStatus(
     // 已完成任务的累计下载大小（字节）与视频数量
     long TotalDownloadedBytes,
     int VideoCount,
-    List<HostRouteStatus>? Routes = null);
+    List<HostRouteStatus>? Routes = null,
+    bool IsQuietHours = false,
+    string? QuietHoursWindow = null,
+    bool EnableDualRouteParallel = false);
 
 /// <summary>
 /// 下载管理器，协调 SignalR 通知、下载队列和下载引擎
@@ -69,6 +73,8 @@ public class DownloadManager : IAsyncDisposable
     // 队列饥饿检测：待处理任务存在但无任何"下载中"状态持续的起始时间与上次告警时间
     private DateTime? _queueStarvationSinceUtc;
     private DateTime? _queueStarvationLastLogUtc;
+    // 上一次检查是否处于晚高峰静默时段（用于探测进出静默边界）
+    private volatile bool _wasInQuietHours;
     // 卡死看门狗：下载中任务超过该时长无任何进度即判定卡死，自动切换线路并重新入队
     private static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(6);
 
@@ -105,6 +111,7 @@ public class DownloadManager : IAsyncDisposable
         _downloadEngine.OnDownloadFailed += OnDownloadFailed;
         _downloadEngine.OnDownloadStarted += OnDownloadStarted;
         _downloadEngine.OnDownloadRestartRequested += OnDownloadRestartRequested;
+        _downloadEngine.OnDownloadQuietPaused += OnDownloadQuietPaused;
         _downloadEngine.OnDownloadCanceled += ClearSpeedSample;
         _downloadEngine.OnProgress += OnProgressReceived;
     }
@@ -128,8 +135,14 @@ public class DownloadManager : IAsyncDisposable
         // 尝试连接 DFApp 后端（失败不阻止启动）
         await TryConnectAsync();
 
-        // 恢复未完成的任务
+        // 恢复未完成的任务（先同步静默状态，静默期内仍入队保持 Pending 但暂不消费）
+        _wasInQuietHours = IsInQuietHours();
         await ResumePendingDownloadsAsync();
+        if (_wasInQuietHours)
+        {
+            _logger.LogInformation("当前处于晚高峰静默时段（{Start}-{End}），仅接收新任务排队，暂不下载文件",
+                _settings.QuietHoursStart, _settings.QuietHoursEnd);
+        }
 
         // 开机补漏：登录成功后自动同步服务器已下载完成但本地缺失的媒体
         _startupSyncTask = RunStartupSyncAsync(_processCts.Token);
@@ -378,6 +391,128 @@ public class DownloadManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// 判断当前本机时间是否处于配置的静默时段
+    /// </summary>
+    public bool IsInQuietHours() => IsInQuietHours(_settings.EnableQuietHours, _settings.QuietHoursStart, _settings.QuietHoursEnd, DateTime.Now);
+
+    /// <summary>
+    /// 按分钟粒度判定指定本机时间是否落在静默窗口内（支持跨午夜如 22:00-02:00）
+    /// </summary>
+    public static bool IsInQuietHours(bool enabled, string? startText, string? endText, DateTime localNow)
+    {
+        if (!enabled)
+        {
+            return false;
+        }
+
+        if (!TimeSpan.TryParseExact(startText?.Trim(), @"hh\:mm", CultureInfo.InvariantCulture, out var start) ||
+            !TimeSpan.TryParseExact(endText?.Trim(), @"hh\:mm", CultureInfo.InvariantCulture, out var end))
+        {
+            return false;
+        }
+
+        var current = TimeSpan.FromMinutes(localNow.Hour * 60 + localNow.Minute);
+        if (start <= end)
+        {
+            return current >= start && current <= end;
+        }
+        return current >= start || current <= end;
+    }
+
+    /// <summary>
+    /// 设置变更后立即响应静默时段开关与时间范围调整
+    /// </summary>
+    public void OnSettingsUpdated()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await CheckQuietHoursTransitionAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "应用静默时段设置变更时出错");
+            }
+        });
+    }
+
+    private async Task<bool> CheckQuietHoursTransitionAsync()
+    {
+        var inQuiet = IsInQuietHours();
+        if (inQuiet)
+        {
+            if (!_wasInQuietHours)
+            {
+                _logger.LogInformation("进入晚高峰静默时段（{Start}-{End}），暂停文件下载，继续接收新任务排队",
+                    _settings.QuietHoursStart, _settings.QuietHoursEnd);
+            }
+
+            var paused = _downloadEngine.PauseAllForQuietHours();
+            if (paused > 0)
+            {
+                _logger.LogInformation("静默时段已请求暂停 {Count} 个活跃下载任务", paused);
+            }
+
+            using var db = _dbContext.CreateClient();
+            var orphaned = db.Queryable<DownloadItem>()
+                .Where(x => x.Status == DownloadStatus.Downloading)
+                .ToList();
+            foreach (var item in orphaned)
+            {
+                if (!_downloadEngine.IsItemActive(item.Id))
+                {
+                    item.Status = DownloadStatus.Pending;
+                    item.UpdatedAt = DateTime.UtcNow;
+                    db.Updateable(item).ExecuteCommand();
+                    ClearSpeedSample(item.Id);
+                }
+            }
+
+            _queueStarvationSinceUtc = null;
+            _queueStarvationLastLogUtc = null;
+            _wasInQuietHours = true;
+            OnStateChanged?.Invoke();
+            return true;
+        }
+
+        if (_wasInQuietHours)
+        {
+            _logger.LogInformation("静默时段结束，自动恢复下载队列");
+            _wasInQuietHours = false;
+            await ResumePendingDownloadsAsync();
+            OnStateChanged?.Invoke();
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 静默暂停回调：仅重置状态为 Pending 并清理速度采样，不扣重试次数、不记错误
+    /// </summary>
+    private void OnDownloadQuietPaused(int itemId)
+    {
+        ClearSpeedSample(itemId);
+        try
+        {
+            using var db = _dbContext.CreateClient();
+            var item = db.Queryable<DownloadItem>().InSingle(itemId);
+            if (item == null || item.Status != DownloadStatus.Downloading)
+            {
+                return;
+            }
+
+            item.Status = DownloadStatus.Pending;
+            item.UpdatedAt = DateTime.UtcNow;
+            db.Updateable(item).ExecuteCommand();
+            OnStateChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "静默暂停重置任务状态失败（itemId={Id}）", itemId);
+        }
+    }
+
+    /// <summary>
     /// 处理下载队列
     /// </summary>
     private async Task ProcessQueueAsync(CancellationToken cancellationToken)
@@ -386,7 +521,20 @@ public class DownloadManager : IAsyncDisposable
         {
             try
             {
+                if (IsInQuietHours())
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+                    continue;
+                }
+
                 await _queueSignal.WaitAsync(cancellationToken);
+
+                if (IsInQuietHours())
+                {
+                    _queueSignal.Release();
+                    await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+                    continue;
+                }
 
                 if (_pendingQueue.TryDequeue(out var itemId))
                 {
@@ -794,7 +942,12 @@ public class DownloadManager : IAsyncDisposable
         {
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(60), cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+
+                if (await CheckQuietHoursTransitionAsync())
+                {
+                    continue;
+                }
 
                 var now = DateTime.UtcNow;
                 using var db = _dbContext.CreateClient();
@@ -834,7 +987,7 @@ public class DownloadManager : IAsyncDisposable
 
                     if (_downloadEngine.TryGetActiveRoute(item.Id, out var usedRoute))
                     {
-                        _routeSelector.ReportRouteIssue(item.DownloadUrl, usedRoute, $"下载卡死无进度（{idleMinutes:F1} 分钟）");
+                        _routeSelector.ReportRouteIssue(item.DownloadUrl, usedRoute, $"下载卡死无进度（{idleMinutes:F1} 分钟）", isStall: true);
                     }
 
                     // 优先交由引擎在旧任务彻底退出、释放槽位后回调重启；
@@ -1411,6 +1564,9 @@ public class DownloadManager : IAsyncDisposable
         var totalDownloadedBytes = completedItems.Sum(x => x.FileSize);
         var videoCount = completedItems.Count(x => x.MimeType?.StartsWith("video", StringComparison.OrdinalIgnoreCase) == true);
 
+        var quietWindow = _settings.EnableQuietHours
+            ? $"{_settings.QuietHoursStart}-{_settings.QuietHoursEnd}"
+            : null;
         return new DownloaderStatus(
             IsConnected: _notificationClient.IsConnected,
             ActiveDownloads: _downloadEngine.ActiveDownloadCount,
@@ -1422,7 +1578,10 @@ public class DownloadManager : IAsyncDisposable
             LastError: _notificationClient.LastConnectionError,
             TotalDownloadedBytes: totalDownloadedBytes,
             VideoCount: videoCount,
-            Routes: _routeSelector.GetStatuses());
+            Routes: _routeSelector.GetStatuses(),
+            IsQuietHours: IsInQuietHours(),
+            QuietHoursWindow: quietWindow,
+            EnableDualRouteParallel: _settings.EnableDualRouteParallel);
     }
 
     public async ValueTask DisposeAsync()
