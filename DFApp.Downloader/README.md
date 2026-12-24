@@ -134,6 +134,16 @@ dotnet run --project src/DFApp.Downloader.App
 - **双线并行下载（`EnableDualRouteParallel`）**：配置了 `DirectHostOverrides` 的域名，2 个并发下载文件分别分配给 `Direct`（源站 IPv4）与 `Cdn`（Cloudflare IPv4），**两路均打 `DSCP CS6` 绕过路由器 Xray 直出 WAN（均不经 `ia` 代理）**；单路卡死或连续失败 2 次即进入 15 分钟冷却，期间并发槽自动交给健康路线。
 - **缓冲与分片调优**：`DownloadConfiguration.BufferBlockSize` 由默认 `1024`（1 KB）提升至 `65536`（64 KB）；`k20` 将 `MaxSegmentsPerFile` 调至 `4` 以降低超长单连接被 QoS 劣化的概率。
 
+## 2026-12-24 重大升级：移除第三方 Downloader 包，切换原生动态分片引擎
+
+- **背景**：实测发现联通出口按 TCP 五元组（源端口）做 ECMP 哈希分流，同一秒直连 `cc` 不同端口速度相差数千倍（`1.8 KB/s` vs `13 MB/s`）。第三方 `Downloader` 5.10.2 采用静态等分分片且无慢连接淘汰机制，一旦某一片抽中拥塞端口就会把整个文件拖死数小时（例如 `658 MB` 视频卡至 `4.5 KB/s`）。
+- **改动**：移除 `Downloader` NuGet 包，重写 `DownloadEngine.cs` 为 .NET 原生 `SocketsHttpHandler` + `RandomAccess.WriteAsync` 引擎：
+  - `4 MB`（受 `SegmentSize` 控制，钳位 `1–16 MB`）动态小分片队列 + 多 Worker 工作窃取；
+  - 每 Worker 独立 `HttpClient`（`MaxConnectionsPerServer=1`，HTTP/1.1 Keep-Alive），持续复用已命中的高速 TCP 源端口；
+  - **慢端口主动淘汰重摇**：已观测到高速 Worker 时，速率低于 `150 KB/s` 满 `6s`（收尾阶段 `3.5s`）即刻断连换新源端口，并将剩余字节放回队列由高速 Worker 接走；全网低速时自动放宽阈值避免死循环；
+  - 使用 `ArrayPool<byte>` 64 KB 池化缓冲与临时文件原子 `File.Move` 落盘，保留完整并发控制、静默时段、看门狗重启与 `DSCP CS6` 旁路。
+- **实测效果（`k20` 11:28）**：同一时段总速由 `4.5 KB/s` 飙升至 **`31.57 MB/s`**；`160.5 MB` 耗时 `18.7s`（均速 `8.59 MB/s`，重摇 6 次），`658.6 MB` 耗时 `35.1s`（均速 `18.75 MB/s`，重摇 1 次），完整性校验与远程清理全部正常。
+
 ## 运行时文件
 
 程序运行时会在同目录生成以下文件：

@@ -119,3 +119,4 @@
 
 - **晚高峰静默时段**：新增 `EnableQuietHours` / `QuietHoursStart` / `QuietHoursEnd`（`k20` 配置 `18:00-23:59`），静默期内仅接收通知排队为 `Pending`、暂停活跃任务且不计失败/重试，结束自动恢复。
 - **双线并行与调优**：新增 `EnableDualRouteParallel`，对 `downcc.bdbfbp.top` 的 2 个并发任务分别分配 `Direct`（源站 IPv4）与 `Cdn`（Cloudflare IPv4），两路均打 `DSCP CS6` 绕过路由器 Xray 直出 WAN；单路卡死或连续失败 2 次自动冷却 15 分钟。同时将 `BufferBlockSize` 提升至 `65536`（64 KB），`k20` `MaxSegmentsPerFile` 调至 `4`。详见 `DFApp.Downloader/README.md`。
+- **移除第三方 Downloader 库切换原生动态分片引擎**：因 `Downloader` 5.10.2 静态分片受联通 ECMP 慢端口拖累严重（实测 `4.5 KB/s` vs 裸 4 流 `23 MB/s`），已移除该依赖并重写为原生 `SocketsHttpHandler` + `RandomAccess.WriteAsync`（`4 MB` 动态小分片 + Keep-Alive 复用 + 慢端口主动淘汰重摇）。`k20` 上线实测总速达 **`31.57 MB/s`**，`658.6 MB` 视频 `35.1s` 下完（均速 `18.75 MB/s`）；`k20` 默认关闭 `EnableDualRouteParallel` 让 `Direct` 全力跑满（`Cdn` 保留自动故障切换）。
