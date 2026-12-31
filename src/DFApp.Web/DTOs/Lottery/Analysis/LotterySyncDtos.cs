@@ -66,6 +66,7 @@ public class LotteryGameCoverageDto
     public string LotteryName { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
     public string GameCode { get; set; } = string.Empty;
+    public string HistoryStartDate { get; set; } = string.Empty;
     public string RuleEffectiveDate { get; set; } = string.Empty;
     public int TotalDraws { get; set; }
     public int DrawsWithPrizegrades { get; set; }

@@ -20,14 +20,14 @@ public sealed record DrawSnapshot(
     IReadOnlyDictionary<string, (int Count, decimal Money)> Prizegrades);
 
 /// <summary>
-/// 彩票组合概率与最高奖归一化分析引擎（无状态，可单元测试）
+/// 彩票组合概率与头奖期望回报效率分析引擎（无状态，可单元测试）
 /// </summary>
 public class LotteryProbabilityEngine
 {
     public const decimal MillionScale = 1_000_000m;
 
     /// <summary>
-    /// 防浮点下溢的“至少命中一次”概率计算：1 - (1 - p)^trials
+    /// 独立随机选号假设下“至少命中一次”概率计算：1 - (1 - p)^trials（高精度防下溢）
     /// </summary>
     public static double ComputeAtLeastOneProbability(double p, long trials)
     {
@@ -43,9 +43,6 @@ public class LotteryProbabilityEngine
         return result;
     }
 
-    /// <summary>
-    /// 高精度 ln(1 + x)
-    /// </summary>
     private static double Log1p(double x)
     {
         if (Math.Abs(x) < 1e-4)
@@ -55,9 +52,6 @@ public class LotteryProbabilityEngine
         return Math.Log(1.0 + x);
     }
 
-    /// <summary>
-    /// 高精度 exp(x) - 1
-    /// </summary>
     private static double Expm1(double x)
     {
         if (Math.Abs(x) < 1e-5)
@@ -68,28 +62,31 @@ public class LotteryProbabilityEngine
     }
 
     /// <summary>
-    /// 标准化头奖金额口径参数（兼容历史别名）
+    /// 标准化头奖金额口径参数（默认历史实派均值，以符合数学期望定义）
     /// </summary>
     public static string NormalizeBasis(string? basis) => basis?.Trim().ToLowerInvariant() switch
     {
-        "historicalmean" or "mean" => "historicalMean",
+        "historicalmedian" or "median" => "historicalMedian",
         "historicalmax" or "max" => "historicalMax",
         "theoreticalcap" or "theoretical" or "cap" => "theoreticalCap",
-        _ => "historicalMedian"
+        _ => "historicalMean"
     };
 
     /// <summary>
-    /// 执行跨彩种各自最高奖概率与归一化对比
+    /// 执行跨彩种各自最高奖概率与头奖期望回报效率对比（同时输出均值主排名与中位辅排名）
     /// </summary>
     public LotteryComparisonResponseDto Compare(
         decimal budget,
         string window,
         string basis,
         decimal minTopPrize,
-        IReadOnlyDictionary<string, List<DrawSnapshot>> drawsByGame)
+        IReadOnlyDictionary<string, List<DrawSnapshot>> drawsByGame,
+        decimal hkdToCnyRate = LotteryConst.DEFAULT_HKD_TO_CNY_RATE,
+        string hkdRateSource = "Fallback")
     {
         if (budget < 2m) budget = 2m;
         if (minTopPrize < 0m) minTopPrize = 0m;
+        if (hkdToCnyRate <= 0m) hkdToCnyRate = LotteryConst.DEFAULT_HKD_TO_CNY_RATE;
         var normalizedBasis = NormalizeBasis(basis);
 
         var rows = new List<PlayComparisonRowDto>();
@@ -100,7 +97,7 @@ public class LotteryProbabilityEngine
             drawsByGame.TryGetValue(play.LotteryName, out var draws);
             draws ??= [];
 
-            var (row, usedFallback) = EvaluatePlay(play, draws, budget, normalizedBasis);
+            var (row, usedFallback) = EvaluatePlay(play, draws, budget, normalizedBasis, hkdToCnyRate);
             if (usedFallback && normalizedBasis != "theoreticalCap")
             {
                 fallbackGames.Add(play.DisplayName);
@@ -114,13 +111,41 @@ public class LotteryProbabilityEngine
             rows.Add(row);
         }
 
-        // 以当前筛选集合内最高单位资金头奖效率为 100 分进行归一化
+        // 当前口径归一化相对分（最高头奖期望回报效率 = 100 分，非中奖概率）
         double maxEff = rows.Count > 0 ? rows.Max(r => r.TopPrizeEfficiency) : 0d;
+        double maxMeanEff = rows.Count > 0 ? rows.Max(r => r.MeanTopPrizeEfficiency) : 0d;
+        double maxMedianEff = rows.Count > 0 ? rows.Max(r => r.MedianTopPrizeEfficiency) : 0d;
+
         foreach (var row in rows)
         {
             row.NormalizedScore = maxEff > 0d
                 ? Math.Round(row.TopPrizeEfficiency / maxEff * 100.0, 2)
                 : 0d;
+            row.MeanNormalizedScore = maxMeanEff > 0d
+                ? Math.Round(row.MeanTopPrizeEfficiency / maxMeanEff * 100.0, 2)
+                : 0d;
+            row.MedianNormalizedScore = maxMedianEff > 0d
+                ? Math.Round(row.MedianTopPrizeEfficiency / maxMedianEff * 100.0, 2)
+                : 0d;
+        }
+
+        // 填充均值排名（主数学期望排名）与中位数排名（典型回报辅助排名）
+        var meanOrder = rows
+            .OrderByDescending(r => r.MeanTopPrizeEfficiency)
+            .ThenByDescending(r => r.HistoricalMeanTopPrize)
+            .ToList();
+        for (int i = 0; i < meanOrder.Count; i++)
+        {
+            meanOrder[i].MeanRank = i + 1;
+        }
+
+        var medianOrder = rows
+            .OrderByDescending(r => r.MedianTopPrizeEfficiency)
+            .ThenByDescending(r => r.HistoricalMedianTopPrize)
+            .ToList();
+        for (int i = 0; i < medianOrder.Count; i++)
+        {
+            medianOrder[i].MedianRank = i + 1;
         }
 
         rows = rows
@@ -155,6 +180,8 @@ public class LotteryProbabilityEngine
             Window = window,
             Basis = normalizedBasis,
             MinTopPrize = minTopPrize,
+            HkdToCnyRate = hkdToCnyRate,
+            HkdRateSource = hkdRateSource,
             Highlights = highlights,
             Plays = rows,
             RiskWarnings = warnings
@@ -165,7 +192,8 @@ public class LotteryProbabilityEngine
         LotteryPlayRule play,
         List<DrawSnapshot> draws,
         decimal budget,
-        string basis)
+        string basis,
+        decimal hkdToCnyRate)
     {
         var topTier = play.HighTiers[0];
         var validMonies = new List<decimal>();
@@ -186,30 +214,48 @@ public class LotteryProbabilityEngine
         validMonies.Sort();
 
         bool hasHistory = validMonies.Count > 0;
-        decimal theoreticalCap = topTier.CapMoney ?? topTier.ReferenceMoney;
-        decimal histMedian = hasHistory ? ComputePercentile(validMonies, 0.50) : topTier.ReferenceMoney;
-        decimal histMean = hasHistory ? Math.Round(validMonies.Average(), 0) : topTier.ReferenceMoney;
-        decimal histMax = hasHistory ? validMonies[^1] : theoreticalCap;
+        bool isHkd = string.Equals(play.Currency, "HKD", StringComparison.OrdinalIgnoreCase);
+        decimal fx = isHkd ? hkdToCnyRate : 1m;
 
-        decimal topPrizeAmount = basis switch
+        // 先在原币种下统计历史头奖，保证 E_top = p × V / c 不受汇率舍入误差影响
+        decimal origTheoreticalCap = topTier.CapMoney ?? topTier.ReferenceMoney;
+        decimal origHistMedian = hasHistory ? ComputePercentile(validMonies, 0.50) : topTier.ReferenceMoney;
+        decimal origHistMean = hasHistory ? Math.Round(validMonies.Average(), 0) : topTier.ReferenceMoney;
+        decimal origHistMax = hasHistory ? validMonies[^1] : origTheoreticalCap;
+
+        decimal origTopPrize = basis switch
         {
-            "historicalMean" => histMean,
-            "historicalMax" => histMax,
-            "theoreticalCap" => theoreticalCap,
-            _ => histMedian
+            "historicalMedian" => origHistMedian,
+            "historicalMax" => origHistMax,
+            "theoreticalCap" => origTheoreticalCap,
+            _ => origHistMean
         };
 
-        var maxTickets = (long)Math.Floor(budget / play.BetCost);
+        decimal betCostCny = Math.Round(play.BetCost * fx, 4);
+        decimal theoreticalCapCny = topTier.CapMoney.HasValue ? Math.Round(topTier.CapMoney.Value * fx, 0) : 0m;
+        decimal histMedianCny = Math.Round(origHistMedian * fx, 0);
+        decimal histMeanCny = Math.Round(origHistMean * fx, 0);
+        decimal histMaxCny = Math.Round(origHistMax * fx, 0);
+        decimal topPrizeCny = Math.Round(origTopPrize * fx, 0);
+
+        var maxTickets = betCostCny > 0m ? (long)Math.Floor(budget / betCostCny) : 0L;
         double singleProb = topTier.ExactProbability;
         double oneInTickets = singleProb > 0d ? 1.0 / singleProb : 0d;
         double budgetProb = ComputeAtLeastOneProbability(singleProb, maxTickets);
         double oneInBudgets = budgetProb > 0d ? 1.0 / budgetProb : 0d;
 
-        // 归一化指标：单位投入头奖期望回报率 E_top = p_top * V_top / c
-        double topPrizeEfficiency = singleProb * (double)topPrizeAmount / (double)play.BetCost;
-        double scaleRatio = (double)topPrizeAmount / (double)MillionScale;
-        double normalizedProbPerMillion = budgetProb * scaleRatio;
-        double normalizedOneInPerMillion = normalizedProbPerMillion > 0d ? 1.0 / normalizedProbPerMillion : 0d;
+        double? distinctProb = play.IsExclusiveTopPrize && maxTickets > 0
+            ? Math.Min(1.0, maxTickets * singleProb)
+            : null;
+
+        // 同币种计算无量纲头奖期望回报效率 E_top，汇率天然抵消
+        double topPrizeEfficiency = singleProb * (double)origTopPrize / (double)play.BetCost;
+        double meanEfficiency = singleProb * (double)origHistMean / (double)play.BetCost;
+        double medianEfficiency = singleProb * (double)origHistMedian / (double)play.BetCost;
+
+        double scaleRatio = (double)topPrizeCny / (double)MillionScale;
+        double millionIndex = budgetProb * scaleRatio;
+        double millionReciprocal = millionIndex > 0d ? 1.0 / millionIndex : 0d;
         double expectedCostPerMillion = topPrizeEfficiency > 0d
             ? (double)MillionScale / topPrizeEfficiency
             : 0d;
@@ -223,7 +269,10 @@ public class LotteryProbabilityEngine
             LotteryName = play.LotteryName,
             DisplayName = play.DisplayName,
             Source = play.Source,
-            BetCost = play.BetCost,
+            Currency = play.Currency,
+            OriginalBetCost = play.BetCost,
+            OriginalTopPrizeAmount = origTopPrize,
+            BetCost = betCostCny,
             MaxTicketsForBudget = maxTickets,
             TotalCombinationsText = play.TotalCombinations.ToString("N0", CultureInfo.InvariantCulture),
             RuleEffectiveDate = play.RuleEffectiveDate,
@@ -234,22 +283,27 @@ public class LotteryProbabilityEngine
 
             TopPrizeTierName = topTier.Name,
             TopPrizeIsFixed = topTier.IsFixed,
-            TopPrizeAmount = topPrizeAmount,
-            HistoricalMedianTopPrize = histMedian,
-            HistoricalMeanTopPrize = histMean,
-            HistoricalMaxTopPrize = histMax,
-            TheoreticalCapTopPrize = theoreticalCap,
+            IsExclusiveTopPrize = play.IsExclusiveTopPrize,
+            TopPrizeAmount = topPrizeCny,
+            HistoricalMedianTopPrize = histMedianCny,
+            HistoricalMeanTopPrize = histMeanCny,
+            HistoricalMaxTopPrize = histMaxCny,
+            TheoreticalCapTopPrize = theoreticalCapCny,
             TopPrizeSingleBetProbability = singleProb,
             TopPrizeOneInTickets = oneInTickets,
             TopPrizeBudgetHitProbability = budgetProb,
             TopPrizeOneInBudgets = oneInBudgets,
+            TopPrizeDistinctBudgetProbability = distinctProb,
 
             TopPrizeEfficiency = topPrizeEfficiency,
             NormalizedScore = 0d,
-            NormalizedProbPerMillion = normalizedProbPerMillion,
-            NormalizedOneInPerMillion = normalizedOneInPerMillion,
+            MillionEquivalentExpectationIndex = millionIndex,
+            MillionEquivalentReciprocal = millionReciprocal,
             ExpectedCostPerMillionTopPrize = expectedCostPerMillion,
             TopPrizeShareOfReturn = shareOfReturn,
+
+            MeanTopPrizeEfficiency = meanEfficiency,
+            MedianTopPrizeEfficiency = medianEfficiency,
 
             TheoreticalReturnRate = play.TheoreticalReturnRate
         };
@@ -273,7 +327,7 @@ public class LotteryProbabilityEngine
             TopPrizeOneInBudgets = row.TopPrizeOneInBudgets,
             TopPrizeEfficiency = row.TopPrizeEfficiency,
             NormalizedScore = row.NormalizedScore,
-            NormalizedProbPerMillion = row.NormalizedProbPerMillion,
+            MillionEquivalentExpectationIndex = row.MillionEquivalentExpectationIndex,
             ExpectedCostPerMillionTopPrize = row.ExpectedCostPerMillionTopPrize
         };
     }
@@ -283,16 +337,17 @@ public class LotteryProbabilityEngine
         var warnings = new List<string>();
         var basisLabel = basis switch
         {
-            "historicalMean" => "历史实派均值（自动反映限赔摊薄，如排列5历史触发限赔会拉低均值）",
-            "historicalMax" => "历史实派最高值（反映极端高奖池/派奖情况，不代表常态期望）",
-            "theoreticalCap" => "官方理论封顶（按各玩法最高规则上限计算，未扣除限赔与销量波动）",
-            _ => "历史实派中位数（稳健代表各玩法常态头奖规模，再按单位资金头奖效率 E_top = p_top × V_top / c 归一化对比）"
+            "historicalMedian" => "历史实派中位数（代表中奖时的典型头奖金额，适合作为稳健辅助参考）",
+            "historicalMax" => "历史实派最高值（反映极端高奖池/派奖上限，不代表常态期望）",
+            "theoreticalCap" => "官方理论封顶（按各玩法规则上限计算，未扣除限赔与销量波动）",
+            _ => "历史实派均值（数学期望主口径，自动反映限赔摊薄与高奖池长尾）"
         };
-        warnings.Add($"当前头奖口径：{basisLabel}。");
+        warnings.Add($"当前主口径：{basisLabel}。相对分 100 分仅代表头奖期望回报效率（E_top = p_top × V_top / c）最高，不代表中奖概率或整体返奖率 100%。");
+        warnings.Add("预算命中概率采用独立随机选号模型 1-(1-p)^N（允许重复号码）；唯一头奖玩法若同盘不重复买 N 注，互斥精确概率为 min(1, N·p)。");
 
         if (minTopPrize > 0m)
         {
-            warnings.Add($"已按头奖规模 ≥ {minTopPrize / 10_000m:0.##} 万元过滤，归一化得分已在筛选集合内重新以第 1 名为 100 分折算。");
+            warnings.Add($"已按头奖规模 ≥ {minTopPrize / 10_000m:0.##} 万元过滤，相对分已在筛选集合内重新以第 1 名为 100 分折算。");
         }
 
         if (fallbackGames.Count > 0)
@@ -324,7 +379,6 @@ public class LotteryProbabilityEngine
             return (true, baseGrade.Money, false);
         }
 
-        // 大乐透追加：有追加实派时相加，追加轮空时按官规 ×1.8 并封顶
         if (draw.Prizegrades.TryGetValue(tier.AdditionalCode, out var addGrade) && addGrade.Count > 0 && addGrade.Money > 0m)
         {
             return (true, baseGrade.Money + addGrade.Money, false);
@@ -344,7 +398,8 @@ public class LotteryProbabilityEngine
     public LotteryHistoryPayoutResponseDto BuildHistoryPayouts(
         string lotteryName,
         string window,
-        List<DrawSnapshot> draws)
+        List<DrawSnapshot> draws,
+        decimal hkdToCnyRate = LotteryConst.DEFAULT_HKD_TO_CNY_RATE)
     {
         var play = LotteryRuleCatalog.Plays.FirstOrDefault(p => p.LotteryName == lotteryName)
             ?? LotteryRuleCatalog.Plays[0];
@@ -383,9 +438,10 @@ public class LotteryProbabilityEngine
             }
             valid.Sort();
 
+            var mean = valid.Count > 0 ? Math.Round(valid.Average(), 0) : 0m;
             var median = valid.Count > 0 ? ComputePercentile(valid, 0.50) : 0m;
             var exactProb = tier.ExactProbability;
-            var effBase = median > 0 ? median : tier.ReferenceMoney;
+            var effBase = mean > 0 ? mean : tier.ReferenceMoney;
             var eff = exactProb * (double)effBase / (double)betCost;
 
             tierStats.Add(new TierPayoutStatsDto
@@ -402,13 +458,12 @@ public class LotteryProbabilityEngine
                 MinMoney = valid.Count > 0 ? valid[0] : 0m,
                 P25Money = valid.Count > 0 ? ComputePercentile(valid, 0.25) : 0m,
                 MedianMoney = median,
-                MeanMoney = valid.Count > 0 ? Math.Round(valid.Average(), 0) : 0m,
+                MeanMoney = mean,
                 P75Money = valid.Count > 0 ? ComputePercentile(valid, 0.75) : 0m,
                 MaxMoney = valid.Count > 0 ? valid[^1] : 0m
             });
         }
 
-        // 走势抽样：最多返回最近 120 期以保持前端渲染流畅
         var trendSource = sortedDraws.Count > 120 ? sortedDraws.Skip(sortedDraws.Count - 120).ToList() : sortedDraws;
         var trend = trendSource.Select(d =>
         {
@@ -446,7 +501,6 @@ public class LotteryProbabilityEngine
             };
         }).ToList();
 
-        // 头奖分布桶
         var topMonies = new List<decimal>();
         var topTierForDist = play.HighTiers[0];
         foreach (var d in sortedDraws)
@@ -458,6 +512,8 @@ public class LotteryProbabilityEngine
         return new LotteryHistoryPayoutResponseDto
         {
             LotteryName = lotteryName,
+            Currency = play.Currency,
+            HkdToCnyRate = hkdToCnyRate,
             Window = window,
             RuleEffectiveDate = play.RuleEffectiveDate,
             TotalDraws = sortedDraws.Count,
@@ -496,18 +552,20 @@ public class LotteryProbabilityEngine
     }
 
     /// <summary>
-    /// 计算预算-归一化等价概率（折算每 100 万头奖尺度）增长曲线
+    /// 计算预算-百万奖金等价头奖期望指数增长曲线
     /// </summary>
     public BudgetCurveResponseDto BuildBudgetCurve(
         string window,
         string basis,
         decimal minTopPrize,
-        IReadOnlyDictionary<string, List<DrawSnapshot>> drawsByGame)
+        IReadOnlyDictionary<string, List<DrawSnapshot>> drawsByGame,
+        decimal hkdToCnyRate = LotteryConst.DEFAULT_HKD_TO_CNY_RATE,
+        string hkdRateSource = "Fallback")
     {
         var normalizedBasis = NormalizeBasis(basis);
         var budgets = new decimal[] { 20m, 50m, 100m, 200m, 500m, 1000m, 2000m, 5000m, 10000m };
 
-        var firstCmp = Compare(budgets[0], window, normalizedBasis, minTopPrize, drawsByGame);
+        var firstCmp = Compare(budgets[0], window, normalizedBasis, minTopPrize, drawsByGame, hkdToCnyRate, hkdRateSource);
         var seriesMap = firstCmp.Plays.ToDictionary(
             p => p.PlayKey,
             p => new BudgetCurveSeriesDto
@@ -520,18 +578,18 @@ public class LotteryProbabilityEngine
 
         foreach (var b in budgets)
         {
-            var cmp = b == budgets[0] ? firstCmp : Compare(b, window, normalizedBasis, minTopPrize, drawsByGame);
+            var cmp = b == budgets[0] ? firstCmp : Compare(b, window, normalizedBasis, minTopPrize, drawsByGame, hkdToCnyRate, hkdRateSource);
             foreach (var row in cmp.Plays)
             {
                 if (seriesMap.TryGetValue(row.PlayKey, out var s))
                 {
-                    s.Probabilities.Add(row.NormalizedProbPerMillion);
+                    s.Indices.Add(row.MillionEquivalentExpectationIndex);
                 }
             }
         }
 
         var series = seriesMap.Values
-            .OrderByDescending(s => s.Probabilities.LastOrDefault())
+            .OrderByDescending(s => s.Indices.LastOrDefault())
             .ToList();
 
         return new BudgetCurveResponseDto

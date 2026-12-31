@@ -35,13 +35,15 @@ public sealed record LotteryPlayRule(
     string RuleEffectiveDate,
     double TheoreticalReturnRate,
     bool IsAdditionalPlay,
+    bool IsExclusiveTopPrize,
     string? RiskNote,
     IReadOnlyList<LotteryTierRule> HighTiers,
     string PrimaryTrendCode,
-    string? SecondaryTrendCode = null);
+    string? SecondaryTrendCode = null,
+    string Currency = "CNY");
 
 /// <summary>
-/// 中国官方彩票组合数学规则目录（所有组合数使用 BigInteger 精确计算）
+/// 中国官方彩票组合数学规则目录（所有组合数使用 BigInteger 精确计算，规则日期严格对齐现行公告）
 /// </summary>
 public static class LotteryRuleCatalog
 {
@@ -63,24 +65,13 @@ public static class LotteryRuleCatalog
 
     private static List<LotteryPlayRule> BuildPlays()
     {
-        // 双色球：C(33,6) * C(16,1) = 17,721,088
         var ssqTotal = Binomial(33, 6) * 16;
-
-        // 大乐透：C(35,5) * C(12,2) = 21,425,712
         var dltTotal = Binomial(35, 5) * Binomial(12, 2);
-
-        // 快乐8：从80个号码摇出20个
         var kl8x10Total = Binomial(80, 10);
         var kl8x9Total = Binomial(80, 9);
         var kl8x8Total = Binomial(80, 8);
-
-        // 七乐彩：C(30,7) = 2,035,800
         var qlcTotal = Binomial(30, 7);
-
-        // 7星彩（2020-10-11新规）：10^6 * 15 = 15,000,000
         var qxcTotal = BigInteger.Pow(10, 6) * 15;
-
-        // 排列5：10^5 = 100,000
         var pl5Total = BigInteger.Pow(10, 5);
 
         return
@@ -92,10 +83,11 @@ public static class LotteryRuleCatalog
                 Source: "CWL",
                 BetCost: 2m,
                 TotalCombinations: ssqTotal,
-                RuleEffectiveDate: "2013-01-01",
-                TheoreticalReturnRate: 0.49,
+                RuleEffectiveDate: "2026-02-01",
+                TheoreticalReturnRate: 0.51,
                 IsAdditionalPlay: false,
-                RiskNote: "浮动奖金受奖池与当期中奖注数影响，单注封顶1000万元（高奖池规则）",
+                IsExclusiveTopPrize: true,
+                RiskNote: "现行规则自2026-02-01（第2026014期）起执行，奖金计提比例51%（49%当期+2%调节基金），高奖池增设福运奖；浮动头奖单注封顶1000万元",
                 HighTiers:
                 [
                     new("1", "一等奖 (6+1)", BigInteger.One, ssqTotal, 8_000_000m, 10_000_000m, false, RolloverAsEstimated: true),
@@ -112,10 +104,11 @@ public static class LotteryRuleCatalog
                 Source: "Sporttery",
                 BetCost: 2m,
                 TotalCombinations: dltTotal,
-                RuleEffectiveDate: "2019-02-20",
+                RuleEffectiveDate: "2026-01-31",
                 TheoreticalReturnRate: 0.51,
                 IsAdditionalPlay: false,
-                RiskNote: "现行规则（2019-02-20起），基本投注一等奖封顶1000万元",
+                IsExclusiveTopPrize: true,
+                RiskNote: "现行规则自2026-01-31（第26014期）起执行（9奖级合并为7奖级，一/二等奖单期总奖金1亿元封顶）；基本头奖单注封顶1000万元",
                 HighTiers:
                 [
                     new("1", "一等奖 (5+2)", BigInteger.One, dltTotal, 8_000_000m, 10_000_000m, false, RolloverAsEstimated: true),
@@ -131,10 +124,11 @@ public static class LotteryRuleCatalog
                 Source: "Sporttery",
                 BetCost: 3m,
                 TotalCombinations: dltTotal,
-                RuleEffectiveDate: "2019-02-20",
+                RuleEffectiveDate: "2026-01-31",
                 TheoreticalReturnRate: 0.51,
                 IsAdditionalPlay: true,
-                RiskNote: "每注加1元追加，一/二等奖多得80%奖金，一等奖理论封顶1800万元；单注≥1000万主力玩法",
+                IsExclusiveTopPrize: true,
+                RiskNote: "现行规则自2026-01-31（第26014期）起执行（一/二等奖单期总奖金1亿元封顶）；每注加1元追加多得80%浮动奖，头奖封顶1800万元",
                 HighTiers:
                 [
                     new("1", "一等奖+追加 (5+2)", BigInteger.One, dltTotal, 14_400_000m, 18_000_000m, false, IsAdditionalCombine: true, AdditionalCode: "1_add", RolloverAsEstimated: true),
@@ -150,10 +144,11 @@ public static class LotteryRuleCatalog
                 Source: "CWL",
                 BetCost: 2m,
                 TotalCombinations: kl8x10Total,
-                RuleEffectiveDate: "2020-10-28",
+                RuleEffectiveDate: "2025-12-30",
                 TheoreticalReturnRate: 0.58,
                 IsAdditionalPlay: false,
-                RiskNote: "超几何分布单注选十中十约1/891万，单注封顶500万元，存在单期总返奖限赔风险",
+                IsExclusiveTopPrize: false,
+                RiskNote: "现行规则自2025-12-30（第2025350期）起执行：选十中十为浮动奖，单注封顶500万元，与选九中九共用浮动奖池且单期浮动总奖1亿元封顶",
                 HighTiers:
                 [
                     new("x10z10", "选十中十", Binomial(20, 10), kl8x10Total, 5_000_000m, 5_000_000m, false, RolloverAsEstimated: true),
@@ -169,13 +164,14 @@ public static class LotteryRuleCatalog
                 Source: "CWL",
                 BetCost: 2m,
                 TotalCombinations: kl8x9Total,
-                RuleEffectiveDate: "2020-10-28",
+                RuleEffectiveDate: "2025-12-30",
                 TheoreticalReturnRate: 0.58,
                 IsAdditionalPlay: false,
-                RiskNote: "选九中九单注固定30万元，概率约1/138万；高倍投存在快乐8全国限赔分摊风险",
+                IsExclusiveTopPrize: false,
+                RiskNote: "现行规则自2025-12-30（第2025350期）起由固定30万改为浮动奖、单注封顶25万元，与选十中十共用浮动奖池且单期浮动总奖1亿元封顶",
                 HighTiers:
                 [
-                    new("x9z9", "选九中九", Binomial(20, 9), kl8x9Total, 300_000m, 300_000m, true)
+                    new("x9z9", "选九中九", Binomial(20, 9), kl8x9Total, 250_000m, 250_000m, false, RolloverAsEstimated: true)
                 ],
                 PrimaryTrendCode: "x9z9"),
 
@@ -186,10 +182,11 @@ public static class LotteryRuleCatalog
                 Source: "CWL",
                 BetCost: 2m,
                 TotalCombinations: kl8x8Total,
-                RuleEffectiveDate: "2020-10-28",
+                RuleEffectiveDate: "2025-12-30",
                 TheoreticalReturnRate: 0.58,
                 IsAdditionalPlay: false,
-                RiskNote: "单注最高5万元（单注直达<10万），允许倍投模式下2倍(4元)可冲10万元，但受全国限赔约束",
+                IsExclusiveTopPrize: false,
+                RiskNote: "选八中八仍为固定奖5万元，受快乐8单期固定奖限赔控制；规则统计期对齐2025-12-30起",
                 HighTiers:
                 [
                     new("x8z8", "选八中八", Binomial(20, 8), kl8x8Total, 50_000m, 50_000m, true)
@@ -206,7 +203,8 @@ public static class LotteryRuleCatalog
                 RuleEffectiveDate: "2013-01-01",
                 TheoreticalReturnRate: 0.50,
                 IsAdditionalPlay: false,
-                RiskNote: "一等奖概率约1/203万较高，但近年销量较低、单注头奖常波动在数十万至数百万元之间",
+                IsExclusiveTopPrize: true,
+                RiskNote: "一等奖概率约1/203万较高，但近年销量较低、单注头奖波动较大（均值高于中位数，长尾明显）",
                 HighTiers:
                 [
                     new("1", "一等奖 (7+0)", BigInteger.One, qlcTotal, 1_500_000m, 5_000_000m, false, RolloverAsEstimated: true),
@@ -226,6 +224,7 @@ public static class LotteryRuleCatalog
                 RuleEffectiveDate: "2020-10-11",
                 TheoreticalReturnRate: 0.50,
                 IsAdditionalPlay: false,
+                IsExclusiveTopPrize: true,
                 RiskNote: "仅统计2020-10-11新规后样本（前6位0-9、后1位0-14）；一等奖最高500万元",
                 HighTiers:
                 [
@@ -246,12 +245,35 @@ public static class LotteryRuleCatalog
                 RuleEffectiveDate: "2013-01-01",
                 TheoreticalReturnRate: 0.50,
                 IsAdditionalPlay: false,
-                RiskNote: "单注1/10万固定10万元；若倍投冲击更高门槛，存在严重全国风险控制与限赔风险",
+                IsExclusiveTopPrize: true,
+                RiskNote: "单注1/10万固定10万元；历史多次触发全国单期总返奖限赔，均值口径已自动体现限赔摊薄",
                 HighTiers:
                 [
                     new("1", "一等奖 (5位全中)", BigInteger.One, pl5Total, 100_000m, 100_000m, true)
                 ],
-                PrimaryTrendCode: "1")
+                PrimaryTrendCode: "1"),
+
+            new LotteryPlayRule(
+                PlayKey: "hk_marksix",
+                LotteryName: LotteryConst.HK_MARKSIX,
+                DisplayName: "香港六合彩",
+                Source: "HKJC",
+                BetCost: 10m,
+                TotalCombinations: Binomial(49, 6),
+                RuleEffectiveDate: "2013-01-01",
+                TheoreticalReturnRate: 0.54,
+                IsAdditionalPlay: false,
+                IsExclusiveTopPrize: true,
+                RiskNote: "每注10港元（按实时汇率折算人民币计算可买注数），头奖底池800万港元起且无单注封顶；E_top = p × V / c 在同币种下不受汇率波动影响",
+                HighTiers:
+                [
+                    new("1", "头奖 (6中6)", BigInteger.One, Binomial(49, 6), 12_000_000m, null, false, RolloverAsEstimated: true),
+                    new("2", "二奖 (5中+特别号)", 6, Binomial(49, 6), 800_000m, null, false, RolloverAsEstimated: true),
+                    new("3", "三奖 (5中)", Binomial(6, 5) * Binomial(42, 1), Binomial(49, 6), 60_000m, null, false)
+                ],
+                PrimaryTrendCode: "1",
+                SecondaryTrendCode: "2",
+                Currency: "HKD")
         ];
     }
 }

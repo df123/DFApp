@@ -34,7 +34,8 @@ const LOTTERY_TABS = [
   "快乐8",
   "七乐彩",
   "7星彩",
-  "排列5"
+  "排列5",
+  "香港六合彩"
 ];
 
 const SERIES_COLORS = [
@@ -54,16 +55,17 @@ type SortField =
   | "topPrizeAmount"
   | "topPrizeSingleBetProbability"
   | "topPrizeBudgetHitProbability"
-  | "topPrizeEfficiency"
-  | "normalizedProbPerMillion"
+  | "meanTopPrizeEfficiency"
+  | "medianTopPrizeEfficiency"
+  | "millionEquivalentExpectationIndex"
   | "expectedCostPerMillionTopPrize";
 
 // 控制参数
 const budget = ref<number>(100);
 const windowKey = ref<string>("currentRule");
 const basis = ref<
-  "historicalMedian" | "historicalMean" | "historicalMax" | "theoreticalCap"
->("historicalMedian");
+  "historicalMean" | "historicalMedian" | "historicalMax" | "theoreticalCap"
+>("historicalMean");
 const minTopPrize = ref<number>(0);
 const sortField = ref<SortField>("normalizedScore");
 const sortDesc = ref<boolean>(true);
@@ -90,14 +92,29 @@ let scatterChart: Chart | null = null;
 let trendChart: Chart | null = null;
 let distChart: Chart | null = null;
 
-function formatMoneyWan(val?: number | null): string {
+function formatMoneyWan(val?: number | null, currency = "CNY"): string {
   if (val == null || val <= 0) return "-";
-  if (val >= 100000000) return `${(val / 100000000).toFixed(2)} 亿`;
+  const unitYi = currency === "HKD" ? "亿港元" : "亿";
+  const unitWan = currency === "HKD" ? "万港元" : "万";
+  const unitYuan = currency === "HKD" ? "港元" : "元";
+  if (val >= 100000000) return `${(val / 100000000).toFixed(2)} ${unitYi}`;
   if (val >= 10000) {
     const w = val / 10000;
-    return w >= 100 ? `${w.toFixed(0)} 万` : `${w.toFixed(1)} 万`;
+    return w >= 100 ? `${w.toFixed(0)} ${unitWan}` : `${w.toFixed(1)} ${unitWan}`;
   }
-  return `${Math.round(val).toLocaleString()} 元`;
+  return `${Math.round(val).toLocaleString()} ${unitYuan}`;
+}
+
+function sourceLabel(source: string): string {
+  if (source === "CWL") return "福彩官网";
+  if (source === "HKJC") return "香港马会";
+  return "体彩官方";
+}
+
+function sourceShortLabel(source: string): string {
+  if (source === "CWL") return "福彩";
+  if (source === "HKJC") return "港马会";
+  return "体彩";
 }
 
 function formatProbability(p?: number | null): string {
@@ -163,7 +180,7 @@ function renderScoreChart() {
       ),
       datasets: [
         {
-          label: "归一化得分（0~100）",
+          label: "头奖效率相对分（0~100）",
           data: list.map(p => p.normalizedScore),
           backgroundColor: list.map((_, idx) =>
             idx === 0
@@ -184,7 +201,7 @@ function renderScoreChart() {
         x: {
           min: 0,
           max: 105,
-          title: { display: true, text: "归一化头奖效率得分（第1名 = 100分）" }
+          title: { display: true, text: "头奖效率相对分（最高者 = 100 分，非中奖概率）" }
         }
       },
       plugins: {
@@ -194,8 +211,9 @@ function renderScoreChart() {
             label: ctx => {
               const row: PlayComparisonRowDto = list[ctx.dataIndex];
               return [
-                `归一化得分: ${row.normalizedScore.toFixed(2)} 分`,
-                `单位资金头奖效率: ${formatEfficiency(row.topPrizeEfficiency)}`,
+                `相对分: ${row.normalizedScore.toFixed(2)} 分（非中奖概率）`,
+                `头奖期望回报效率: ${formatEfficiency(row.topPrizeEfficiency)}`,
+                `均值排名 #${row.meanRank} · 中位排名 #${row.medianRank}`,
                 `最高奖金: ${formatMoneyWan(row.topPrizeAmount)} · 单注 ${formatOneIn(row.topPrizeOneInTickets)}`
               ];
             }
@@ -285,9 +303,11 @@ function renderHistoryCharts() {
 
   if (trendCanvasRef.value && historyData.value.trend.length > 0) {
     const trend = historyData.value.trend;
+    const isHkd = historyData.value.currency === "HKD";
+    const unitLabel = isHkd ? "万港元" : "万元";
     const datasets: any[] = [
       {
-        label: "头奖单注（万元）",
+        label: `头奖单注（${unitLabel}）`,
         data: trend.map(t =>
           t.firstPrizeMoney != null
             ? +(t.firstPrizeMoney / 10000).toFixed(1)
@@ -325,7 +345,7 @@ function renderHistoryCharts() {
         maintainAspectRatio: false,
         scales: {
           x: { ticks: { maxTicksLimit: 10, font: { size: 10 } } },
-          y: { title: { display: true, text: "单注奖金（万元）" } }
+          y: { title: { display: true, text: `单注奖金（${unitLabel}）` } }
         },
         plugins: {
           legend: {
@@ -482,9 +502,9 @@ onUnmounted(() => {
     <div class="card">
       <div class="card-header">
         <div>
-          <h1 class="card-title">高奖金概率与归一化对比</h1>
+          <h1 class="card-title">高奖金概率与头奖期望回报效率分析</h1>
           <p class="mt-0.5 text-xs text-slate-500">
-            先标出各玩法各自最高奖金与精确概率，再按单位资金头奖效率归一化横向对比
+            先标出各玩法各自最高奖金与精确概率，再按「头奖期望回报效率（均值主排名 + 中位辅排名）」归一化对比
           </p>
         </div>
         <button
@@ -504,37 +524,32 @@ onUnmounted(() => {
           v-if="showMethodology"
           class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-600"
         >
-          <p class="font-medium text-slate-800">核心归一化公式（彻底剔除小奖干扰）：</p>
+          <p class="font-medium text-slate-800">核心公式、口径与现行规则版本：</p>
           <ul class="mt-1.5 list-disc space-y-1 pl-4">
             <li>
               <strong>各自最高奖精确概率</strong>：基于
               <code class="rounded bg-white px-1 py-0.5 text-slate-800">BigInteger</code>
               组合数精确计算单注命中头奖概率
-              <code class="rounded bg-white px-1 py-0.5 text-slate-800">p_top</code>，
-              再用高精度对数公式
-              <code class="rounded bg-white px-1 py-0.5 text-slate-800">
-                P_top(B) = 1 - exp(N · ln(1 - p_top))
-              </code>
-              计算预算内至少命中一次概率。
+              <code class="rounded bg-white px-1 py-0.5 text-slate-800">p_top</code>；
+              预算命中概率采用独立随机选号模型
+              <code class="rounded bg-white px-1 py-0.5 text-slate-800">1 - exp(N · ln(1 - p_top))</code>
+              （允许重复选号；唯一头奖玩法若同盘不重复买 N 注，互斥精确概率为 <code class="rounded bg-white px-1 py-0.5 text-slate-800">min(1, N·p_top)</code>）。
             </li>
             <li>
-              <strong>单位资金头奖效率（核心归一化基准）</strong>：
-              <code class="rounded bg-white px-1 py-0.5 text-slate-800">
-                E_top = p_top × V_top / c
-              </code>
-              （其中 <code class="rounded bg-white px-1 py-0.5 text-slate-800">V_top</code> 为选定口径头奖单注金额，<code class="rounded bg-white px-1 py-0.5 text-slate-800">c</code> 为单注价格）。表示每投入 1 元真正分配到最高奖上的期望回报，不受几元/几十元小奖影响。
+              <strong>头奖期望回报效率（归一化基准）</strong>：
+              <code class="rounded bg-white px-1 py-0.5 text-slate-800">E_top = p_top × V_top / c</code>
+              ，表示每投入 1 元来自头奖的理论期望奖金（剔除小奖干扰）。<strong>均值口径（E_mean）为数学期望主排名</strong>，<strong>中位口径（E_median）为典型回报辅助排名</strong>。
             </li>
             <li>
-              <strong>归一化得分（0~100）</strong>：将当前筛选范围中最高的
-              <code class="rounded bg-white px-1 py-0.5 text-slate-800">E_top</code>
-              记为 <strong>100 分</strong>，其余玩法按比例折算，直观衡量跨彩种差距。
+              <strong>头奖效率相对分（0~100）</strong>：将当前范围最高 <code class="rounded bg-white px-1 py-0.5 text-slate-800">E_top</code> 记为 100 分，其余按比例折算；<strong>100 分不代表中奖概率或整体返奖率 100%</strong>。
             </li>
             <li>
-              <strong>折算每 100 万头奖等价概率</strong>：
-              <code class="rounded bg-white px-1 py-0.5 text-slate-800">
-                P_top(B) × (V_top / 1,000,000)
-              </code>
-              ，便于把 10万（排列5）、300万（七乐彩/500万快乐8）、1000万+（大乐透追加）拉到同一尺度对比。
+              <strong>百万奖金等价头奖期望指数</strong>：
+              <code class="rounded bg-white px-1 py-0.5 text-slate-800">P_top(B) × (V_top / 1,000,000)</code>
+              ，属于按奖金金额加权的期望指数，<strong>不是实际中 100 万元的概率</strong>。
+            </li>
+            <li>
+              <strong>现行规则生效日（与历史采集起点已解耦）</strong>：快乐8 选九/选十自 <strong>2025-12-30（2025350期）</strong> 起（选九改为浮动封顶25万）；超级大乐透自 <strong>2026-01-31（26014期）</strong> 起（7奖级+一/二等奖单期总奖1亿封顶）；双色球自 <strong>2026-02-01（2026014期）</strong> 起（计提比例 51%）。
             </li>
           </ul>
         </div>
@@ -585,8 +600,8 @@ onUnmounted(() => {
               class="select select-sm"
               @change="fetchCompare"
             >
-              <option value="historicalMedian">历史实派中位数（推荐）</option>
-              <option value="historicalMean">历史实派均值（含限赔摊薄）</option>
+              <option value="historicalMean">历史实派均值（期望主排名）</option>
+              <option value="historicalMedian">历史实派中位数（典型辅助）</option>
               <option value="historicalMax">历史实派最高值</option>
               <option value="theoreticalCap">官方理论封顶</option>
             </select>
@@ -613,10 +628,15 @@ onUnmounted(() => {
               class="select select-sm"
               @change="fetchCompare"
             >
-              <option :value="0">全部 9 种玩法</option>
+              <option :value="0">全部 10 种玩法</option>
               <option :value="1000000">仅看头奖 ≥ 100 万</option>
               <option :value="5000000">仅看头奖 ≥ 500 万</option>
             </select>
+            <div v-if="compareData" class="mt-1 text-[11px] text-slate-400">
+              港币汇率：1 HKD = {{ compareData.hkdToCnyRate.toFixed(4) }} CNY（{{
+                compareData.hkdRateSource === "Live" ? "实时" : "参考"
+              }}）
+            </div>
           </div>
         </div>
 
@@ -780,25 +800,34 @@ onUnmounted(() => {
                   @click="toggleSort('normalizedScore')"
                 >
                   <span class="inline-flex items-center gap-1">
-                    归一化得分
+                    效率相对分
                     <ArrowUpDown class="h-3 w-3" />
                   </span>
                 </th>
                 <th
                   class="cursor-pointer whitespace-nowrap hover:text-emerald-700"
-                  @click="toggleSort('topPrizeEfficiency')"
+                  @click="toggleSort('meanTopPrizeEfficiency')"
                 >
                   <span class="inline-flex items-center gap-1">
-                    头奖资金效率
+                    均值回报效率(主)
                     <ArrowUpDown class="h-3 w-3" />
                   </span>
                 </th>
                 <th
                   class="cursor-pointer whitespace-nowrap hover:text-emerald-700"
-                  @click="toggleSort('normalizedProbPerMillion')"
+                  @click="toggleSort('medianTopPrizeEfficiency')"
                 >
                   <span class="inline-flex items-center gap-1">
-                    折算每百万概率
+                    中位回报效率(辅)
+                    <ArrowUpDown class="h-3 w-3" />
+                  </span>
+                </th>
+                <th
+                  class="cursor-pointer whitespace-nowrap hover:text-emerald-700"
+                  @click="toggleSort('millionEquivalentExpectationIndex')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    百万等价期望指数
                     <ArrowUpDown class="h-3 w-3" />
                   </span>
                 </th>
@@ -829,14 +858,18 @@ onUnmounted(() => {
                         {{ row.displayName }}
                       </div>
                       <div class="text-[11px] text-slate-400">
-                        {{ row.source === "CWL" ? "福彩" : "体彩" }} · {{ row.topPrizeTierName }}
+                        {{ sourceShortLabel(row.source) }} · {{ row.topPrizeTierName }}
                       </div>
                     </div>
                   </div>
                 </td>
                 <td class="whitespace-nowrap text-xs">
-                  <div class="font-medium text-slate-800">{{ row.betCost }} 元</div>
-                  <div class="text-slate-500">{{ row.maxTicketsForBudget.toLocaleString() }} 注</div>
+                  <div class="font-medium text-slate-800">
+                    {{ row.currency === "HKD" ? `约 ${row.betCost.toFixed(2)} 元` : `${row.betCost} 元` }}
+                  </div>
+                  <div class="text-slate-500">
+                    {{ row.maxTicketsForBudget.toLocaleString() }} 注<span v-if="row.currency === 'HKD'" class="text-slate-400"> ({{ row.originalBetCost }} HKD)</span>
+                  </div>
                 </td>
                 <td class="whitespace-nowrap text-xs">
                   <div class="font-bold text-slate-900">
@@ -848,7 +881,10 @@ onUnmounted(() => {
                       固定
                     </span>
                   </div>
-                  <div class="text-[10px] text-slate-400">
+                  <div v-if="row.currency === 'HKD'" class="text-[10px] text-slate-400">
+                    原币 {{ formatMoneyWan(row.originalTopPrizeAmount, "HKD") }} · 无封顶
+                  </div>
+                  <div v-else class="text-[10px] text-slate-400">
                     中位 {{ formatMoneyWan(row.historicalMedianTopPrize) }} / 封顶 {{ formatMoneyWan(row.theoreticalCapTopPrize) }}
                   </div>
                 </td>
@@ -867,8 +903,15 @@ onUnmounted(() => {
                   <div class="text-[11px] text-slate-500">
                     {{ formatOneIn(row.topPrizeOneInBudgets) }}
                   </div>
+                  <div
+                    v-if="row.isExclusiveTopPrize"
+                    class="text-[10px] text-slate-400"
+                    title="唯一头奖玩法若同盘不重复选号，头奖事件互斥，精确概率 = min(1, N·p)"
+                  >
+                    不重复 {{ formatProbability(row.topPrizeDistinctBudgetProbability) }}
+                  </div>
                 </td>
-                <td class="min-w-[130px] bg-emerald-50/40 text-xs">
+                <td class="min-w-[125px] bg-emerald-50/40 text-xs">
                   <div class="flex items-center justify-between gap-2 font-bold text-emerald-700">
                     <span>{{ row.normalizedScore.toFixed(1) }}</span>
                     <span class="text-[10px] font-normal text-slate-400">/100</span>
@@ -879,21 +922,38 @@ onUnmounted(() => {
                       :style="{ width: `${Math.min(100, row.normalizedScore)}%` }"
                     />
                   </div>
+                  <div class="mt-0.5 text-[10px] text-slate-400">
+                    占总返奖 {{ (row.topPrizeShareOfReturn * 100).toFixed(0) }}%
+                  </div>
                 </td>
                 <td class="whitespace-nowrap text-xs">
-                  <div class="font-semibold text-slate-800">
-                    {{ formatEfficiency(row.topPrizeEfficiency) }}
+                  <div class="font-semibold text-slate-900">
+                    {{ formatEfficiency(row.meanTopPrizeEfficiency) }}
+                    <span class="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      #{{ row.meanRank }}
+                    </span>
                   </div>
                   <div class="text-[10px] text-slate-400">
-                    占返奖率 {{ (row.topPrizeShareOfReturn * 100).toFixed(0) }}%
+                    均值 {{ formatMoneyWan(row.historicalMeanTopPrize) }}
+                  </div>
+                </td>
+                <td class="whitespace-nowrap text-xs">
+                  <div class="font-medium text-slate-700">
+                    {{ formatEfficiency(row.medianTopPrizeEfficiency) }}
+                    <span class="ml-1 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600">
+                      #{{ row.medianRank }}
+                    </span>
+                  </div>
+                  <div class="text-[10px] text-slate-400">
+                    中位 {{ formatMoneyWan(row.historicalMedianTopPrize) }}
                   </div>
                 </td>
                 <td class="whitespace-nowrap text-xs">
                   <div class="font-medium text-slate-800">
-                    {{ formatProbability(row.normalizedProbPerMillion) }}
+                    {{ row.millionEquivalentExpectationIndex.toExponential(2) }}
                   </div>
                   <div class="text-[10px] text-slate-400">
-                    每百万期望 {{ formatMoneyWan(row.expectedCostPerMillionTopPrize) }}
+                    期望成本参考 {{ formatMoneyWan(row.expectedCostPerMillionTopPrize) }}
                   </div>
                 </td>
                 <td class="whitespace-nowrap text-xs text-slate-600">
@@ -974,6 +1034,7 @@ onUnmounted(() => {
           <div class="flex flex-wrap gap-4 text-xs text-slate-500">
             <span>样本期数：<strong class="text-slate-800">{{ historyData.totalDraws }}</strong></span>
             <span>含奖级期数：<strong class="text-slate-800">{{ historyData.drawsWithPrizegrades }}</strong></span>
+            <span>币种：<strong class="text-slate-800">{{ historyData.currency === "HKD" ? "港币 (HKD)" : "人民币 (CNY)" }}</strong></span>
             <span>现行规则起点：<strong class="text-slate-800">{{ historyData.ruleEffectiveDate }}</strong></span>
             <span>范围：<strong class="text-slate-800">{{ historyData.earliestDate || "-" }} ~ {{ historyData.latestDate || "-" }}</strong></span>
           </div>
@@ -1014,12 +1075,12 @@ onUnmounted(() => {
                   <td class="whitespace-nowrap text-xs">
                     {{ t.validDraws }} / <span class="text-slate-400">{{ t.rolloverDraws }}</span>
                   </td>
-                  <td class="whitespace-nowrap text-xs">{{ formatMoneyWan(t.minMoney) }}</td>
+                  <td class="whitespace-nowrap text-xs">{{ formatMoneyWan(t.minMoney, historyData.currency) }}</td>
                   <td class="whitespace-nowrap text-xs font-semibold text-emerald-700">
-                    {{ formatMoneyWan(t.medianMoney) }}
+                    {{ formatMoneyWan(t.medianMoney, historyData.currency) }}
                   </td>
-                  <td class="whitespace-nowrap text-xs">{{ formatMoneyWan(t.meanMoney) }}</td>
-                  <td class="whitespace-nowrap text-xs">{{ formatMoneyWan(t.maxMoney) }}</td>
+                  <td class="whitespace-nowrap text-xs">{{ formatMoneyWan(t.meanMoney, historyData.currency) }}</td>
+                  <td class="whitespace-nowrap text-xs">{{ formatMoneyWan(t.maxMoney, historyData.currency) }}</td>
                   <td class="whitespace-nowrap text-xs font-semibold text-sky-700">
                     {{ formatEfficiency(t.tierEfficiency) }}
                   </td>
@@ -1096,6 +1157,7 @@ onUnmounted(() => {
                   <th>总期数</th>
                   <th>现行规则期数</th>
                   <th>奖级覆盖率</th>
+                  <th>历史起点 / 现行规则</th>
                   <th>最早开奖</th>
                   <th>最新开奖</th>
                 </tr>
@@ -1104,8 +1166,8 @@ onUnmounted(() => {
                 <tr v-for="g in dataStatus.games" :key="g.lotteryName">
                   <td class="font-medium text-slate-900">{{ g.lotteryName }}</td>
                   <td class="text-xs">
-                    <AppBadge :variant="g.source === 'CWL' ? 'info' : 'success'">
-                      {{ g.source === "CWL" ? "福彩官网" : "体彩官方" }}
+                    <AppBadge :variant="g.source === 'CWL' ? 'info' : g.source === 'HKJC' ? 'warning' : 'success'">
+                      {{ sourceLabel(g.source) }}
                     </AppBadge>
                   </td>
                   <td class="text-xs">{{ g.totalDraws.toLocaleString() }}</td>
@@ -1123,6 +1185,10 @@ onUnmounted(() => {
                     <span class="text-slate-400">
                       ({{ g.drawsWithPrizegrades }}/{{ g.totalDraws }})
                     </span>
+                  </td>
+                  <td class="whitespace-nowrap text-xs text-slate-500">
+                    <div>采：{{ g.historyStartDate }}</div>
+                    <div>规：{{ g.ruleEffectiveDate }}</div>
                   </td>
                   <td class="whitespace-nowrap text-xs text-slate-500">
                     {{ g.earliestCode ? `${g.earliestCode} (${g.earliestDate})` : "-" }}

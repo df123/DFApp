@@ -86,6 +86,31 @@ namespace DFApp.Web.DTOs.Lottery
         public const string PL5_GAME_NO = "350133";
 
         /// <summary>
+        /// 香港六合彩中文名称
+        /// </summary>
+        public const string HK_MARKSIX = "香港六合彩";
+
+        /// <summary>
+        /// 香港六合彩代码
+        /// </summary>
+        public const string HK_MARKSIX_CODE = "marksix";
+
+        /// <summary>
+        /// 香港赛马会六合彩官方 GraphQL 接口
+        /// </summary>
+        public const string HKJC_GRAPHQL_URL = "https://info.cld.hkjc.com/graphql/base/";
+
+        /// <summary>
+        /// 港元兑人民币实时汇率接口
+        /// </summary>
+        public const string HKD_FX_API_URL = "https://open.er-api.com/v6/latest/HKD";
+
+        /// <summary>
+        /// 港元兑人民币兜底参考汇率（实时接口不可用时使用）
+        /// </summary>
+        public const decimal DEFAULT_HKD_TO_CNY_RATE = 0.8513m;
+
+        /// <summary>
         /// 体彩历史开奖官方接口基础地址
         /// </summary>
         public const string SPORTTERY_API_BASE_URL = "https://webapi.sporttery.cn";

@@ -801,6 +801,8 @@ export interface LotteryComparisonResponseDto {
   window: string;
   basis: "historicalMedian" | "historicalMean" | "historicalMax" | "theoreticalCap" | string;
   minTopPrize: number;
+  hkdToCnyRate: number;
+  hkdRateSource: string;
   highlights: ComparisonHighlightsDto;
   plays: PlayComparisonRowDto[];
   riskWarnings: string[];
@@ -826,7 +828,7 @@ export interface PlayHighlightItemDto {
   topPrizeOneInBudgets: number;
   topPrizeEfficiency: number;
   normalizedScore: number;
-  normalizedProbPerMillion: number;
+  millionEquivalentExpectationIndex: number;
   expectedCostPerMillionTopPrize: number;
 }
 
@@ -835,6 +837,9 @@ export interface PlayComparisonRowDto {
   lotteryName: string;
   displayName: string;
   source: string;
+  currency: string;
+  originalBetCost: number;
+  originalTopPrizeAmount: number;
   betCost: number;
   maxTicketsForBudget: number;
   totalCombinationsText: string;
@@ -846,6 +851,7 @@ export interface PlayComparisonRowDto {
 
   topPrizeTierName: string;
   topPrizeIsFixed: boolean;
+  isExclusiveTopPrize: boolean;
   topPrizeAmount: number;
   historicalMedianTopPrize: number;
   historicalMeanTopPrize: number;
@@ -855,19 +861,29 @@ export interface PlayComparisonRowDto {
   topPrizeOneInTickets: number;
   topPrizeBudgetHitProbability: number;
   topPrizeOneInBudgets: number;
+  topPrizeDistinctBudgetProbability?: number | null;
 
   topPrizeEfficiency: number;
   normalizedScore: number;
-  normalizedProbPerMillion: number;
-  normalizedOneInPerMillion: number;
+  millionEquivalentExpectationIndex: number;
+  millionEquivalentReciprocal: number;
   expectedCostPerMillionTopPrize: number;
   topPrizeShareOfReturn: number;
+
+  meanTopPrizeEfficiency: number;
+  meanNormalizedScore: number;
+  meanRank: number;
+  medianTopPrizeEfficiency: number;
+  medianNormalizedScore: number;
+  medianRank: number;
 
   theoreticalReturnRate: number;
 }
 
 export interface LotteryHistoryPayoutResponseDto {
   lotteryName: string;
+  currency: string;
+  hkdToCnyRate: number;
   window: string;
   ruleEffectiveDate: string;
   totalDraws: number;
@@ -926,13 +942,14 @@ export interface BudgetCurveSeriesDto {
   displayName: string;
   lotteryName: string;
   topPrizeAmount: number;
-  probabilities: number[];
+  indices: number[];
 }
 
 export interface LotteryGameCoverageDto {
   lotteryName: string;
   source: string;
   gameCode: string;
+  historyStartDate: string;
   ruleEffectiveDate: string;
   totalDraws: number;
   drawsWithPrizegrades: number;

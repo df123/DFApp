@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 using DFApp.Lottery;
 using DFApp.Web.Data;
@@ -23,6 +25,7 @@ public class LotteryAnalysisService
     private readonly LotteryDataSyncService _syncService;
     private readonly IMemoryCache _cache;
     private readonly TimeProvider _timeProvider;
+    private readonly IHttpClientFactory? _httpClientFactory;
 
     public LotteryAnalysisService(
         ISqlSugarReadOnlyRepository<LotteryResult, long> resultReadOnly,
@@ -30,7 +33,8 @@ public class LotteryAnalysisService
         LotteryProbabilityEngine engine,
         LotteryDataSyncService syncService,
         IMemoryCache cache,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IHttpClientFactory? httpClientFactory = null)
     {
         _resultReadOnly = resultReadOnly;
         _prizeReadOnly = prizeReadOnly;
@@ -38,40 +42,91 @@ public class LotteryAnalysisService
         _syncService = syncService;
         _cache = cache;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _httpClientFactory = httpClientFactory;
     }
 
     public async Task<LotteryComparisonResponseDto> CompareAsync(
         decimal budget = 100m,
         string window = "currentRule",
-        string basis = "historicalMedian",
-        decimal minTopPrize = 0m)
+        string basis = "historicalMean",
+        decimal minTopPrize = 0m,
+        decimal? hkdToCnyRate = null)
     {
         var normalizedWindow = NormalizeWindow(window);
         var normalizedBasis = LotteryProbabilityEngine.NormalizeBasis(basis);
+        var (rate, source) = await ResolveHkdToCnyRateAsync(hkdToCnyRate);
         var drawsByGame = await LoadDrawsByGameAsync(normalizedWindow);
-        return _engine.Compare(budget, normalizedWindow, normalizedBasis, minTopPrize, drawsByGame);
+        return _engine.Compare(budget, normalizedWindow, normalizedBasis, minTopPrize, drawsByGame, rate, source);
     }
 
     public async Task<LotteryHistoryPayoutResponseDto> GetHistoryPayoutsAsync(
         string lotteryName,
-        string window = "currentRule")
+        string window = "currentRule",
+        decimal? hkdToCnyRate = null)
     {
         var normalizedWindow = NormalizeWindow(window);
         var name = string.IsNullOrWhiteSpace(lotteryName) ? LotteryConst.SSQ : lotteryName.Trim();
+        var (rate, _) = await ResolveHkdToCnyRateAsync(hkdToCnyRate);
         var drawsByGame = await LoadDrawsByGameAsync(normalizedWindow);
         drawsByGame.TryGetValue(name, out var draws);
-        return _engine.BuildHistoryPayouts(name, normalizedWindow, draws ?? []);
+        return _engine.BuildHistoryPayouts(name, normalizedWindow, draws ?? [], rate);
     }
 
     public async Task<BudgetCurveResponseDto> GetBudgetCurveAsync(
         string window = "currentRule",
-        string basis = "historicalMedian",
-        decimal minTopPrize = 0m)
+        string basis = "historicalMean",
+        decimal minTopPrize = 0m,
+        decimal? hkdToCnyRate = null)
     {
         var normalizedWindow = NormalizeWindow(window);
         var normalizedBasis = LotteryProbabilityEngine.NormalizeBasis(basis);
+        var (rate, source) = await ResolveHkdToCnyRateAsync(hkdToCnyRate);
         var drawsByGame = await LoadDrawsByGameAsync(normalizedWindow);
-        return _engine.BuildBudgetCurve(normalizedWindow, normalizedBasis, minTopPrize, drawsByGame);
+        return _engine.BuildBudgetCurve(normalizedWindow, normalizedBasis, minTopPrize, drawsByGame, rate, source);
+    }
+
+    private async Task<(decimal Rate, string Source)> ResolveHkdToCnyRateAsync(decimal? overrideRate)
+    {
+        if (overrideRate.HasValue && overrideRate.Value > 0m)
+        {
+            return (Math.Round(overrideRate.Value, 6), "Override");
+        }
+
+        const string fxCacheKey = "lottery-analysis:fx:hkd-cny";
+        if (_cache.TryGetValue<(decimal Rate, string Source)>(fxCacheKey, out var cached) && cached.Rate > 0m)
+        {
+            return cached;
+        }
+
+        if (_httpClientFactory != null)
+        {
+            try
+            {
+                using var client = _httpClientFactory.CreateClient();
+                client.Timeout = TimeSpan.FromSeconds(5);
+                using var resp = await client.GetAsync(LotteryConst.HKD_FX_API_URL);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var body = await resp.Content.ReadAsStringAsync();
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("rates", out var rates) &&
+                        rates.TryGetProperty("CNY", out var cny) &&
+                        cny.TryGetDecimal(out var liveRate) &&
+                        liveRate > 0.1m && liveRate < 5m)
+                    {
+                        var val = (Math.Round(liveRate, 6), "Live");
+                        _cache.Set(fxCacheKey, val, TimeSpan.FromHours(12));
+                        return val;
+                    }
+                }
+            }
+            catch
+            {
+                // 网络异常时优雅回退默认汇率
+            }
+        }
+
+        return (LotteryConst.DEFAULT_HKD_TO_CNY_RATE, "Fallback");
     }
 
     public Task<LotteryDataStatusDto> GetDataStatusAsync()

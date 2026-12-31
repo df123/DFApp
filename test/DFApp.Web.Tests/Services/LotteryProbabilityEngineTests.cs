@@ -34,8 +34,19 @@ public class LotteryProbabilityEngineTests
         byKey["kl8_x10"].HighTiers.First(t => t.Code == "x10z10").ExactProbability
             .Should().BeApproximately(184_756.0 / 1_646_492_110_120.0, 1e-14);
 
-        byKey["kl8_x9"].HighTiers.First(t => t.Code == "x9z9").ExactProbability
+        var kl8x9 = byKey["kl8_x9"];
+        kl8x9.RuleEffectiveDate.Should().Be("2025-12-30");
+        var x9z9 = kl8x9.HighTiers.First(t => t.Code == "x9z9");
+        x9z9.IsFixed.Should().BeFalse("快乐8自2025-12-30第2025350期起将选九中九改为浮动奖");
+        x9z9.CapMoney.Should().Be(250_000m);
+        x9z9.ExactProbability
             .Should().BeApproximately((double)LotteryRuleCatalog.Binomial(20, 9) / (double)LotteryRuleCatalog.Binomial(80, 9), 1e-14);
+        (x9z9.ExactProbability * 250_000.0 / 2.0).Should().BeLessThanOrEqualTo(0.0906);
+
+        byKey["ssq"].RuleEffectiveDate.Should().Be("2026-02-01");
+        byKey["ssq"].TheoreticalReturnRate.Should().Be(0.51);
+        byKey["dlt_basic"].RuleEffectiveDate.Should().Be("2026-01-31");
+        byKey["dlt_additional"].RuleEffectiveDate.Should().Be("2026-01-31");
         byKey["kl8_x8"].HighTiers.First(t => t.Code == "x8z8").ExactProbability
             .Should().BeApproximately((double)LotteryRuleCatalog.Binomial(20, 8) / (double)LotteryRuleCatalog.Binomial(80, 8), 1e-14);
 
@@ -52,6 +63,19 @@ public class LotteryProbabilityEngineTests
         byKey["pl5"].TotalCombinations.Should().Be(new BigInteger(100_000));
         byKey["pl5"].HighTiers.First(t => t.Code == "1").ExactProbability
             .Should().BeApproximately(1.0 / 100_000, 1e-14);
+
+        // 香港六合彩：C(49,6) = 13,983,816，10港元/注，返奖基金 54%
+        var hk = byKey["hk_marksix"];
+        hk.Currency.Should().Be("HKD");
+        hk.BetCost.Should().Be(10m);
+        hk.TheoreticalReturnRate.Should().Be(0.54);
+        hk.TotalCombinations.Should().Be(new BigInteger(13_983_816));
+        hk.HighTiers.First(t => t.Code == "1").ExactProbability
+            .Should().BeApproximately(1.0 / 13_983_816.0, 1e-14);
+        hk.HighTiers.First(t => t.Code == "2").ExactProbability
+            .Should().BeApproximately(6.0 / 13_983_816.0, 1e-14);
+        hk.HighTiers.First(t => t.Code == "3").ExactProbability
+            .Should().BeApproximately(252.0 / 13_983_816.0, 1e-14);
     }
 
     [Fact]
@@ -78,7 +102,7 @@ public class LotteryProbabilityEngineTests
             minTopPrize: 0m,
             drawsByGame: new Dictionary<string, List<DrawSnapshot>>());
 
-        result.Plays.Should().HaveCount(9);
+        result.Plays.Should().HaveCount(10);
         result.Plays.First().NormalizedScore.Should().Be(100.0);
         result.Plays.Should().BeInDescendingOrder(p => p.NormalizedScore);
 
@@ -167,9 +191,39 @@ public class LotteryProbabilityEngineTests
         pl5.HistoricalMeanTopPrize.Should().Be(70_000m);
         pl5.TopPrizeAmount.Should().Be(70_000m);
         pl5.TopPrizeEfficiency.Should().BeApproximately(0.35, 1e-10);
+        // 测试数据中七乐彩未注入历史期，回退参考值 150万 (E=0.3684) 高于 排列5 限赔均值 7万 (E=0.35)
+        pl5.MeanRank.Should().Be(2);
+        pl5.MedianRank.Should().BeGreaterThanOrEqualTo(1);
+        pl5.MillionEquivalentExpectationIndex.Should().BePositive();
+        pl5.TopPrizeDistinctBudgetProbability.Should().HaveValue();
 
         var dltAdd = cmpMean.Plays.Single(p => p.PlayKey == "dlt_additional");
         dltAdd.TopPrizeAmount.Should().Be(12_600_000m);
         dltAdd.RolloverTopPrizeDraws.Should().Be(1);
+    }
+
+    [Fact]
+    public void 香港六合彩汇率折算_不同汇率下头奖效率应严格一致且注数随汇率变化()
+    {
+        var hkDraws = new List<DrawSnapshot>
+        {
+            new(10, LotteryConst.HK_MARKSIX, "2026133N", "2026-12-17", "2026-12-17(四)", 19_000_000m,
+                new Dictionary<string, (int, decimal)> { ["1"] = (10, 20_322_060m) }),
+            new(11, LotteryConst.HK_MARKSIX, "2026136N", "2026-12-24", "2026-12-24(四)", 8_000_000m,
+                new Dictionary<string, (int, decimal)> { ["1"] = (10, 8_000_000m) })
+        };
+        var dict = new Dictionary<string, List<DrawSnapshot>> { [LotteryConst.HK_MARKSIX] = hkDraws };
+
+        var cmpLowFx = _engine.Compare(100m, "currentRule", "historicalMean", 0m, dict, hkdToCnyRate: 0.85m, hkdRateSource: "Override");
+        var cmpHighFx = _engine.Compare(100m, "currentRule", "historicalMean", 0m, dict, hkdToCnyRate: 0.95m, hkdRateSource: "Override");
+
+        var hkLow = cmpLowFx.Plays.Single(p => p.PlayKey == "hk_marksix");
+        var hkHigh = cmpHighFx.Plays.Single(p => p.PlayKey == "hk_marksix");
+
+        hkLow.Currency.Should().Be("HKD");
+        hkLow.OriginalTopPrizeAmount.Should().Be(14_161_030m);
+        hkLow.TopPrizeEfficiency.Should().BeApproximately(hkHigh.TopPrizeEfficiency, 1e-14);
+        hkLow.MaxTicketsForBudget.Should().BeGreaterThan(hkHigh.MaxTicketsForBudget);
+        hkHigh.TopPrizeAmount.Should().BeGreaterThan(hkLow.TopPrizeAmount);
     }
 }

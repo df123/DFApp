@@ -35,15 +35,16 @@ public class LotteryAnalysisController : DFAppControllerBase
     public async Task<IActionResult> CompareAsync(
         [FromQuery] decimal budget = 100m,
         [FromQuery] string window = "currentRule",
-        [FromQuery] string basis = "historicalMedian",
-        [FromQuery] decimal minTopPrize = 0m)
+        [FromQuery] string basis = "historicalMean",
+        [FromQuery] decimal minTopPrize = 0m,
+        [FromQuery] decimal? hkdToCnyRate = null)
     {
         if (budget < 2m || budget > 10_000_000m)
         {
             return BadRequest(new { message = "预算金额必须在 2 ~ 10,000,000 元之间" });
         }
 
-        var result = await _analysisService.CompareAsync(budget, window, basis, minTopPrize);
+        var result = await _analysisService.CompareAsync(budget, window, basis, minTopPrize, hkdToCnyRate);
         return Success(result);
     }
 
@@ -54,23 +55,25 @@ public class LotteryAnalysisController : DFAppControllerBase
     [Permission(DFAppPermissions.Lottery.Default)]
     public async Task<IActionResult> GetHistoryPayoutsAsync(
         [FromQuery] string lotteryName = "双色球",
-        [FromQuery] string window = "currentRule")
+        [FromQuery] string window = "currentRule",
+        [FromQuery] decimal? hkdToCnyRate = null)
     {
-        var result = await _analysisService.GetHistoryPayoutsAsync(lotteryName, window);
+        var result = await _analysisService.GetHistoryPayoutsAsync(lotteryName, window, hkdToCnyRate);
         return Success(result);
     }
 
     /// <summary>
-    /// 获取预算-归一化等价概率（折算每 100 万头奖尺度）增长曲线
+    /// 获取预算-百万奖金等价头奖期望指数增长曲线
     /// </summary>
     [HttpGet("budget-curve")]
     [Permission(DFAppPermissions.Lottery.Default)]
     public async Task<IActionResult> GetBudgetCurveAsync(
         [FromQuery] string window = "currentRule",
-        [FromQuery] string basis = "historicalMedian",
-        [FromQuery] decimal minTopPrize = 0m)
+        [FromQuery] string basis = "historicalMean",
+        [FromQuery] decimal minTopPrize = 0m,
+        [FromQuery] decimal? hkdToCnyRate = null)
     {
-        var result = await _analysisService.GetBudgetCurveAsync(window, basis, minTopPrize);
+        var result = await _analysisService.GetBudgetCurveAsync(window, basis, minTopPrize, hkdToCnyRate);
         return Success(result);
     }
 

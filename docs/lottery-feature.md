@@ -116,28 +116,30 @@
 - 复合索引：`IX_AppLotteryResult_Name_Code`、`IX_AppLotteryResult_Name_Date`、`IX_AppLotteryPrizegrades_LotteryResultId_Type`
 - 新增采集审计表：`AppLotterySyncLog`（记录触发方式、数据源、抓取/新增/补奖数量、最新期号、耗时与错误）
 
-### 多源采集范围
-| 彩种 | 数据源 | 代码/编号 | 现行规则生效日 |
-| --- | --- | --- | --- |
-| 双色球 | 福彩官网（`DFApp.LotteryProxy`） | `ssq` | `2013-01-01` |
-| 快乐8 | 福彩官网（`DFApp.LotteryProxy`） | `kl8` | `2020-10-28` |
-| 七乐彩 | 福彩官网（`DFApp.LotteryProxy`） | `qlc` | `2013-01-01` |
-| 超级大乐透 | 体彩官方（代理优先、直连回退） | `85` | `2019-02-20` |
-| 7星彩 | 体彩官方（代理优先、直连回退） | `04` | `2020-10-11` |
-| 排列5 | 体彩官方（代理优先、直连回退） | `350133` | `2013-01-01` |
+### 多源采集范围（历史采集起点与现行规则生效日已解耦）
+| 彩种 | 数据源 | 代码/编号 | 历史采集起点 | 现行规则生效日 |
+| --- | --- | --- | --- | --- |
+| 双色球 | 福彩官网（`DFApp.LotteryProxy`） | `ssq` | `2013-01-01` | `2026-02-01`（计提 51%，第 2026014 期） |
+| 快乐8 | 福彩官网（`DFApp.LotteryProxy`） | `kl8` | `2020-10-28` | `2025-12-30`（选九改为浮动封顶 25 万，第 2025350 期） |
+| 七乐彩 | 福彩官网（`DFApp.LotteryProxy`） | `qlc` | `2013-01-01` | `2013-01-01` |
+| 超级大乐透 | 体彩官方（代理优先、直连回退） | `85` | `2013-01-01` | `2026-01-31`（7 奖级 + 一/二等奖单期 1 亿封顶，第 26014 期） |
+| 7星彩 | 体彩官方（代理优先、直连回退） | `04` | `2013-01-01` | `2020-10-11` |
+| 排列5 | 体彩官方（代理优先、直连回退） | `350133` | `2013-01-01` | `2013-01-01` |
+| 香港六合彩 | 香港赛马会（GraphQL 按季度分片 + GZip 解压） | `marksix` | `2013-01-01` | `2013-01-01`（10 HKD/注，法定返奖基金 54%） |
 
-`DFApp.LotteryProxy` 新增 `/api/proxy/sporttery/getHistoryPageList` 路由；`LotteryResultJob` 在原有双色球/快乐8任务结束后自动调用 `LotteryDataSyncService.SyncExtendedGamesScheduledAsync()` 持续增量积累。
+`DFApp.LotteryProxy` 新增 `/api/proxy/sporttery/getHistoryPageList` 路由；`LotteryResultJob` 在原有双色球/快乐8任务结束后自动调用 `LotteryDataSyncService.SyncExtendedGamesScheduledAsync()` 持续增量积累（含七乐彩、大乐透、7星彩、排列5、香港六合彩）。香港六合彩原币种（HKD）入库，分析端自动拉取 `open.er-api.com` 实时 `HKD → CNY` 汇率（缓存 12 小时，失败回退默认汇率）折算人民币金额与可买注数，而无量纲效率 `E_top = p × V / c` 在同币种下不受汇率波动影响。全量历史同步默认上限已提升至 `200` 页（不再在 40 页处截断排列 5），福彩全量模式缺奖级回补上限提升至 `500` 条。
 
 ### 新增分析 API（`/api/app/lottery-analysis`）
-- `GET compare`：各自最高奖金概率与归一化对比（参数：`budget`、`window`、`basis`=`historicalMedian`/`historicalMean`/`historicalMax`/`theoreticalCap`、`minTopPrize`）
+- `GET compare`：各自最高奖金概率与头奖期望回报效率双排名对比（参数：`budget`、`window`、`basis` 默认 `historicalMean`、`minTopPrize`）
 - `GET history-payouts`：单彩种各奖级精确单注概率、资金效率、历史实派分位数、近 120 期走势及金额分布桶
-- `GET budget-curve`：20元~10,000元预算-归一化等价概率（折算每 100 万头奖尺度）增长曲线
-- `GET data-status`：6 大彩种库内覆盖率与最近 20 条采集日志
+- `GET budget-curve`：20元~10,000元预算-百万奖金等价头奖期望指数曲线
+- `GET data-status`：6 大彩种库内覆盖率（含 `historyStartDate` 与 `ruleEffectiveDate`）及最近 20 条采集日志
 - `POST sync`：手动触发增量同步或历史补齐（权限 `DFApp.Lottery.Create`）
 
-### 组合数学与归一化模型说明
+### 组合数学与头奖期望回报效率模型说明
 - 所有组合空间采用 `BigInteger` 精确二项式系数计算（`LotteryRuleCatalog`）。
-- 各自头奖同预算至少命中一次概率使用高精度 `log1p`/`expm1` 公式，避免极小概率浮点下溢。
-- 不再硬性规定 10万/300万/500万 固定门槛，而是标出每个玩法各自最高奖金 `V_top` 与精确概率 `p_top`，计算单位资金头奖效率 `E_top = p_top × V_top / c`，再按当前集合最大值 = `100` 分归一化，同时提供折算每 100 万等价概率与每百万期望成本。
+- 预算命中概率采用独立随机选号公式 `1 - exp(N · ln(1 - p_top))`（允许重复号码）；唯一头奖互斥玩法同步提供同盘不重复精确值 `min(1, N · p_top)`。
+- `E_top = p_top × V_top / c` 定义为「头奖期望回报效率」，相对分 0~100 仅反映该效率的相对水平（非中奖概率或整体返奖率）。同时输出**均值口径主排名**（数学期望）与**中位口径辅排名**（典型回报）。
+- `millionEquivalentExpectationIndex`（百万奖金等价头奖期望指数）为奖金加权指数，非实际中百万概率。
 - 大乐透追加合并 `1 + 1_add`（追加轮空时按官规 `×1.8` 封顶 1800 万）。
 - 开奖结果列表接口 `GET /api/app/lottery-result/paged` 增加可选 `name` 筛选参数。

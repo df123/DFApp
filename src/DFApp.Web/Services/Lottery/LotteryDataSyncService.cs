@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,17 +53,20 @@ public class LotteryDataSyncService
         string Source,
         string ApiCode,
         string StartCode,
+        string HistoryStartDate,
         string RuleEffectiveDate,
         bool DailyDraw);
 
     public static readonly IReadOnlyList<GameDefinition> SupportedGames =
     [
-        new(LotteryConst.SSQ, "CWL", LotteryConst.SSQ_ENG, LotteryConst.SSQ_START_CODE, "2013-01-01", false),
-        new(LotteryConst.DLT, "Sporttery", LotteryConst.DLT_GAME_NO, "19019", "2019-02-20", false),
-        new(LotteryConst.KL8, "CWL", LotteryConst.KL8_ENG, LotteryConst.KL8_STRAT_CODE, "2020-10-28", true),
-        new(LotteryConst.QLC, "CWL", LotteryConst.QLC_ENG, LotteryConst.QLC_START_CODE, "2013-01-01", false),
-        new(LotteryConst.QXC, "Sporttery", LotteryConst.QXC_GAME_NO, "20100", "2020-10-11", false),
-        new(LotteryConst.PL5, "Sporttery", LotteryConst.PL5_GAME_NO, "13001", "2013-01-01", true)
+        // HistoryStartDate 与 RuleEffectiveDate 必须解耦：新规日期仅用于统计过滤，不能截断历史采集
+        new(LotteryConst.SSQ, "CWL", LotteryConst.SSQ_ENG, LotteryConst.SSQ_START_CODE, "2013-01-01", "2026-02-01", false),
+        new(LotteryConst.DLT, "Sporttery", LotteryConst.DLT_GAME_NO, "13001", "2013-01-01", "2026-01-31", false),
+        new(LotteryConst.KL8, "CWL", LotteryConst.KL8_ENG, LotteryConst.KL8_STRAT_CODE, "2020-10-28", "2025-12-30", true),
+        new(LotteryConst.QLC, "CWL", LotteryConst.QLC_ENG, LotteryConst.QLC_START_CODE, "2013-01-01", "2013-01-01", false),
+        new(LotteryConst.QXC, "Sporttery", LotteryConst.QXC_GAME_NO, "13001", "2013-01-01", "2020-10-11", false),
+        new(LotteryConst.PL5, "Sporttery", LotteryConst.PL5_GAME_NO, "13001", "2013-01-01", "2013-01-01", true),
+        new(LotteryConst.HK_MARKSIX, "HKJC", LotteryConst.HK_MARKSIX_CODE, "2013001N", "2013-01-01", "2013-01-01", false)
     ];
 
     public LotteryDataSyncService(
@@ -98,7 +104,7 @@ public class LotteryDataSyncService
     {
         var req = new LotterySyncRequestDto
         {
-            LotteryNames = [LotteryConst.QLC, LotteryConst.DLT, LotteryConst.QXC, LotteryConst.PL5],
+            LotteryNames = [LotteryConst.QLC, LotteryConst.DLT, LotteryConst.QXC, LotteryConst.PL5, LotteryConst.HK_MARKSIX],
             FullHistory = false,
             BackfillMissingPrizegrades = true
         };
@@ -140,9 +146,12 @@ public class LotteryDataSyncService
 
             foreach (var game in targets)
             {
-                var item = game.Source == "CWL"
-                    ? await SyncCwlGameAsync(game, request, triggerType)
-                    : await SyncSportteryGameAsync(game, request, triggerType);
+                var item = game.Source switch
+                {
+                    "CWL" => await SyncCwlGameAsync(game, request, triggerType),
+                    "HKJC" => await SyncHkjcGameAsync(game, request, triggerType),
+                    _ => await SyncSportteryGameAsync(game, request, triggerType)
+                };
 
                 summary.Items.Add(item);
                 summary.TotalInserted += item.InsertedCount;
@@ -204,6 +213,7 @@ public class LotteryDataSyncService
                 LotteryName = game.LotteryName,
                 Source = game.Source,
                 GameCode = game.ApiCode,
+                HistoryStartDate = game.HistoryStartDate,
                 RuleEffectiveDate = game.RuleEffectiveDate,
                 TotalDraws = rows.Count,
                 DrawsWithPrizegrades = withPrize,
@@ -283,7 +293,7 @@ public class LotteryDataSyncService
             string dayStart;
             if (request.FullHistory || existingRows.Count == 0)
             {
-                dayStart = game.RuleEffectiveDate;
+                dayStart = game.HistoryStartDate;
             }
             else
             {
@@ -293,11 +303,11 @@ public class LotteryDataSyncService
                 dayStart = ExtractIsoDate(latestExisting.Date);
                 if (string.IsNullOrWhiteSpace(dayStart))
                 {
-                    dayStart = game.RuleEffectiveDate;
+                    dayStart = game.HistoryStartDate;
                 }
             }
 
-            var maxPages = ResolveMaxPages(request, defaultIncremental: 5, defaultFull: 80);
+            var maxPages = ResolveMaxPages(request, defaultIncremental: 5, defaultFull: 200);
             for (int pageNo = 1; pageNo <= maxPages; pageNo++)
             {
                 var dto = await FetchCwlPageAsync(game.ApiCode, dayStart, today, pageNo);
@@ -348,7 +358,7 @@ public class LotteryDataSyncService
 
             if (request.BackfillMissingPrizegrades)
             {
-                item.PrizeUpdatedCount = await BackfillCwlMissingPrizegradesAsync(game, maxRows: 20);
+                item.PrizeUpdatedCount = await BackfillCwlMissingPrizegradesAsync(game, maxRows: request.FullHistory ? 500 : 20);
             }
 
             await PopulateLatestAsync(game.LotteryName, item);
@@ -456,10 +466,14 @@ public class LotteryDataSyncService
                     .ToListAsync()).ToHashSet();
 
             var isInitial = existingRows.Count == 0;
+            var threeYearsAgo = _timeProvider.GetLocalNow().DateTime.AddYears(-3).ToString("yyyy-MM-dd");
+            var initialCutoff = string.Compare(game.RuleEffectiveDate, threeYearsAgo, StringComparison.Ordinal) < 0
+                ? game.RuleEffectiveDate
+                : threeYearsAgo;
             var maxPages = ResolveMaxPages(
                 request,
                 defaultIncremental: isInitial ? 15 : 5,
-                defaultFull: game.LotteryName == LotteryConst.PL5 ? 40 : 30);
+                defaultFull: 200);
 
             for (int pageNo = 1; pageNo <= maxPages; pageNo++)
             {
@@ -515,7 +529,12 @@ public class LotteryDataSyncService
                     }
 
                     if (isInitial && !request.FullHistory &&
-                        string.Compare(drawDate, game.RuleEffectiveDate, StringComparison.Ordinal) < 0)
+                        string.Compare(drawDate, initialCutoff, StringComparison.Ordinal) < 0)
+                    {
+                        reachedOlderThanEffectiveRule = true;
+                    }
+                    else if (request.FullHistory &&
+                        string.Compare(drawDate, game.HistoryStartDate, StringComparison.Ordinal) < 0)
                     {
                         reachedOlderThanEffectiveRule = true;
                     }
@@ -556,6 +575,283 @@ public class LotteryDataSyncService
         }
 
         return item;
+    }
+
+    private async Task<LotterySyncItemResultDto> SyncHkjcGameAsync(
+        GameDefinition game,
+        LotterySyncRequestDto request,
+        string triggerType)
+    {
+        var sw = Stopwatch.StartNew();
+        var item = new LotterySyncItemResultDto
+        {
+            LotteryName = game.LotteryName,
+            Source = game.Source,
+            Status = "Success"
+        };
+
+        try
+        {
+            var existingCodes = (await _resultReadOnly.GetQueryable()
+                    .Where(r => r.Name == game.LotteryName)
+                    .Select(r => r.Code)
+                    .ToListAsync())
+                .Where(c => !string.IsNullOrEmpty(c))
+                .Select(c => c!)
+                .ToHashSet(StringComparer.Ordinal);
+
+            bool isInitial = existingCodes.Count == 0;
+            var batches = new List<object>();
+
+            if (!isInitial && !request.FullHistory)
+            {
+                batches.Add(new { lastNDraw = 20, startDate = (string?)null, endDate = (string?)null, drawType = "All" });
+            }
+            else
+            {
+                var today = _timeProvider.GetLocalNow().DateTime.Date;
+                var minDate = request.FullHistory
+                    ? DateTime.ParseExact(game.HistoryStartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    : today.AddYears(-3);
+                int maxQuarters = request.MaxPagesPerLottery.HasValue && request.MaxPagesPerLottery.Value > 0
+                    ? Math.Min(request.MaxPagesPerLottery.Value, 80)
+                    : (request.FullHistory ? 60 : 12);
+
+                var end = today;
+                for (int i = 0; i < maxQuarters && end >= minDate; i++)
+                {
+                    var start = end.AddDays(-89);
+                    if (start < minDate) start = minDate;
+                    batches.Add(new
+                    {
+                        lastNDraw = (int?)null,
+                        startDate = start.ToString("yyyyMMdd"),
+                        endDate = end.ToString("yyyyMMdd"),
+                        drawType = "All"
+                    });
+                    end = start.AddDays(-1);
+                }
+            }
+
+            foreach (var variables in batches)
+            {
+                var draws = await FetchHkjcDrawsAsync(variables);
+                if (draws.Count == 0) continue;
+
+                item.FetchedCount += draws.Count;
+                foreach (var draw in draws)
+                {
+                    var code = draw.Id?.Trim();
+                    if (string.IsNullOrWhiteSpace(code) || existingCodes.Contains(code))
+                    {
+                        continue;
+                    }
+                    // 仅写入已开奖出结果的期次
+                    if (draw.DrawResult?.DrawnNo == null || draw.DrawResult.DrawnNo.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var entity = MapHkjcDrawToEntity(draw);
+                    entity.Id = await _resultRepo.InsertReturnIdAsync(entity);
+                    existingCodes.Add(code);
+                    item.InsertedCount++;
+
+                    var prizes = MapHkjcPrizegrades(draw, entity.Id);
+                    if (prizes.Count > 0)
+                    {
+                        await _prizeRepo.InsertAsync(prizes);
+                    }
+                }
+            }
+
+            await PopulateLatestAsync(game.LotteryName, item);
+            if (item.InsertedCount == 0 && item.FetchedCount > 0)
+            {
+                item.Status = "NoNewData";
+            }
+        }
+        catch (Exception ex)
+        {
+            item.Status = "Failed";
+            item.ErrorMessage = ex.Message;
+            _logger.LogError(ex, "同步香港六合彩失败（触发方式：{TriggerType}）", triggerType);
+        }
+        finally
+        {
+            sw.Stop();
+            item.DurationMs = sw.ElapsedMilliseconds;
+        }
+
+        return item;
+    }
+
+    private const string HkjcMarkSixQuery = """
+        query marksixResult($lastNDraw: Int, $startDate: String, $endDate: String, $drawType: LotteryDrawType) {
+          lotteryDraws(
+            lastNDraw: $lastNDraw
+            startDate: $startDate
+            endDate: $endDate
+            drawType: $drawType
+          ) {
+            id
+            year
+            no
+            openDate
+            closeDate
+            drawDate
+            status
+            snowballCode
+            snowballName_en
+            snowballName_ch
+            lotteryPool {
+              sell
+              status
+              totalInvestment
+              jackpot
+              unitBet
+              estimatedPrize
+              derivedFirstPrizeDiv
+              lotteryPrizes {
+                type
+                winningUnit
+                dividend
+              }
+            }
+            drawResult {
+              drawnNo
+              xDrawnNo
+            }
+          }
+        }
+        """;
+
+    private async Task<List<HkjcDrawItemDto>> FetchHkjcDrawsAsync(object variables)
+    {
+        var url = _configuration["LotteryProxy:HkjcUrl"] ?? LotteryConst.HKJC_GRAPHQL_URL;
+        var payload = JsonSerializer.Serialize(new
+        {
+            operationName = "marksixResult",
+            variables,
+            query = HkjcMarkSixQuery
+        });
+
+        const int maxRetries = 3;
+        for (int attempt = 1; attempt <= maxRetries; attempt++)
+        {
+            try
+            {
+                using var client = _httpClientFactory.CreateClient();
+                client.Timeout = TimeSpan.FromSeconds(30);
+                using var req = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+                req.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+                req.Headers.Add("Origin", "https://bet.hkjc.com");
+                req.Headers.Add("Referer", "https://bet.hkjc.com/");
+                req.Headers.Add("Accept-Encoding", "gzip");
+
+                using var resp = await client.SendAsync(req);
+                var rawBytes = await resp.Content.ReadAsByteArrayAsync();
+                if (!resp.IsSuccessStatusCode)
+                {
+                    throw new HttpRequestException($"HKJC GraphQL 请求失败：HTTP {(int)resp.StatusCode}");
+                }
+
+                // HKJC 接口常强制返回 GZip 压缩体，按魔数自动解压以兼容不同 HttpClient 配置
+                string body;
+                bool isGzip = rawBytes.Length >= 2 && rawBytes[0] == 0x1F && rawBytes[1] == 0x8B;
+                if (isGzip)
+                {
+                    using var ms = new MemoryStream(rawBytes);
+                    using var gz = new GZipStream(ms, CompressionMode.Decompress);
+                    using var sr = new StreamReader(gz, Encoding.UTF8);
+                    body = await sr.ReadToEndAsync();
+                }
+                else
+                {
+                    body = Encoding.UTF8.GetString(rawBytes);
+                }
+
+                var parsed = JsonSerializer.Deserialize<HkjcGraphQlResponseDto>(body);
+                return parsed?.Data?.LotteryDraws ?? [];
+            }
+            catch when (attempt < maxRetries)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt));
+            }
+        }
+
+        throw new InvalidOperationException($"HKJC GraphQL 接口重试 {maxRetries} 次后仍失败");
+    }
+
+    /// <summary>
+    /// 将香港六合彩单期数据标准化为 AppLotteryResult（金额保留港币 HKD 原值）
+    /// </summary>
+    public static LotteryResult MapHkjcDrawToEntity(HkjcDrawItemDto draw)
+    {
+        var isoDate = !string.IsNullOrWhiteSpace(draw.DrawDate) && draw.DrawDate.Length >= 10
+            ? draw.DrawDate[..10]
+            : string.Empty;
+        var weekChar = FormatChineseWeekday(isoDate);
+        var formattedDate = string.IsNullOrEmpty(weekChar) ? isoDate : $"{isoDate}({weekChar})";
+
+        var drawn = draw.DrawResult?.DrawnNo ?? [];
+        var red = string.Join(",", drawn.OrderBy(n => n).Select(n => n.ToString("D2")));
+        var blue = draw.DrawResult != null && draw.DrawResult.XDrawnNo > 0
+            ? draw.DrawResult.XDrawnNo.ToString("D2")
+            : string.Empty;
+
+        var pool = draw.LotteryPool;
+        var poolMoney = !string.IsNullOrWhiteSpace(pool?.DerivedFirstPrizeDiv)
+            ? pool!.DerivedFirstPrizeDiv!
+            : (pool?.Jackpot ?? string.Empty);
+
+        return new LotteryResult
+        {
+            Name = LotteryConst.HK_MARKSIX,
+            Code = draw.Id?.Trim(),
+            Date = formattedDate,
+            Week = weekChar,
+            Red = red,
+            Blue = blue,
+            Blue2 = string.Empty,
+            Sales = StripCommas(pool?.TotalInvestment),
+            PoolMoney = StripCommas(poolMoney),
+            Content = draw.SnowballNameCh ?? string.Empty,
+            AddMoney = string.Empty,
+            AddMoney2 = string.Empty,
+            Msg = string.Empty,
+            Z2Add = string.Empty,
+            M2Add = string.Empty,
+            ConcurrencyStamp = Guid.NewGuid().ToString("N")
+        };
+    }
+
+    /// <summary>
+    /// 将香港六合彩 lotteryPrizes 映射为 AppLotteryPrizegrades（金额为 10 港元原币派彩）
+    /// </summary>
+    public static List<LotteryPrizegrades> MapHkjcPrizegrades(HkjcDrawItemDto draw, long lotteryResultId)
+    {
+        var list = new List<LotteryPrizegrades>();
+        var prizes = draw.LotteryPool?.LotteryPrizes;
+        if (prizes == null) return list;
+
+        foreach (var p in prizes)
+        {
+            if (p.Type <= 0) continue;
+            list.Add(new LotteryPrizegrades
+            {
+                LotteryResultId = lotteryResultId,
+                Type = p.Type.ToString(CultureInfo.InvariantCulture),
+                TypeNum = p.WinningUnit.ToString(CultureInfo.InvariantCulture),
+                TypeMoney = NormalizeNumericString(p.Dividend),
+                ConcurrencyStamp = Guid.NewGuid().ToString("N")
+            });
+        }
+
+        return list;
     }
 
     private async Task PopulateLatestAsync(string lotteryName, LotterySyncItemResultDto item)
@@ -858,7 +1154,7 @@ public class LotteryDataSyncService
     {
         if (request.MaxPagesPerLottery.HasValue && request.MaxPagesPerLottery.Value > 0)
         {
-            return Math.Min(request.MaxPagesPerLottery.Value, 120);
+            return Math.Min(request.MaxPagesPerLottery.Value, 250);
         }
         return request.FullHistory ? defaultFull : defaultIncremental;
     }

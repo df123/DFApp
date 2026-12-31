@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -48,7 +49,8 @@ public class LotteryDataSyncAndAnalysisTests : IDisposable
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["LotteryProxy:Url"] = server.BaseUrl,
-                ["LotteryProxy:SportteryUrl"] = server.BaseUrl
+                ["LotteryProxy:SportteryUrl"] = server.BaseUrl,
+                ["LotteryProxy:HkjcUrl"] = $"{server.BaseUrl}/graphql/base/"
             })
             .Build();
 
@@ -67,16 +69,16 @@ public class LotteryDataSyncAndAnalysisTests : IDisposable
 
         var summary = await syncService.SyncManualAsync(new LotterySyncRequestDto
         {
-            LotteryNames = [LotteryConst.QLC, LotteryConst.DLT, LotteryConst.QXC, LotteryConst.PL5],
+            LotteryNames = [LotteryConst.QLC, LotteryConst.DLT, LotteryConst.QXC, LotteryConst.PL5, LotteryConst.HK_MARKSIX],
             FullHistory = false,
             MaxPagesPerLottery = 1,
             BackfillMissingPrizegrades = true
         });
 
         summary.SkippedDueToLock.Should().BeFalse();
-        summary.Items.Should().HaveCount(4);
+        summary.Items.Should().HaveCount(5);
         summary.Items.Should().OnlyContain(i => i.Status == "Success" || i.Status == "NoNewData");
-        summary.TotalInserted.Should().Be(4);
+        summary.TotalInserted.Should().Be(5);
 
         // 再次增量同步应幂等去重，不再重复插入
         var second = await syncService.SyncManualAsync(new LotterySyncRequestDto
@@ -100,7 +102,15 @@ public class LotteryDataSyncAndAnalysisTests : IDisposable
 
         // 验证采集日志已落库
         var logs = db.Queryable<LotterySyncLog>().ToList();
-        logs.Should().HaveCount(5);
+        logs.Should().HaveCount(6);
+
+        // 验证香港六合彩 GZip GraphQL 数据落库正确
+        var hkRow = db.Queryable<LotteryResult>().Single(x => x.Name == LotteryConst.HK_MARKSIX);
+        hkRow.Code.Should().Be("2026136N");
+        hkRow.Red.Should().Be("08,24,26,27,40,46");
+        hkRow.Blue.Should().Be("39");
+        var hkPrizes = db.Queryable<LotteryPrizegrades>().Where(p => p.LotteryResultId == hkRow.Id).ToList();
+        hkPrizes.Should().Contain(p => p.Type == "1" && p.TypeNum == "10" && p.TypeMoney == "8000000");
 
         // 端到端验证 LotteryAnalysisService 四个查询接口
         using var cache = new MemoryCache(new MemoryCacheOptions());
@@ -111,8 +121,8 @@ public class LotteryDataSyncAndAnalysisTests : IDisposable
             syncService,
             cache);
 
-        var cmp = await analysisService.CompareAsync(100m, "currentRule", "historicalMedian", 0m);
-        cmp.Plays.Should().HaveCount(9);
+        var cmp = await analysisService.CompareAsync(100m, "currentRule", "historicalMedian", 0m, hkdToCnyRate: 0.85m);
+        cmp.Plays.Should().HaveCount(10);
         cmp.Plays.First().NormalizedScore.Should().Be(100.0);
         cmp.Highlights.BestNormalized.Should().NotBeNull();
         cmp.Highlights.HighestTopPrizeProbability!.PlayKey.Should().Be("pl5");
@@ -122,14 +132,25 @@ public class LotteryDataSyncAndAnalysisTests : IDisposable
         dltHistory.Tiers.Should().Contain(t => t.TierCode == "1" && t.MedianMoney == 7_506_641m && t.OneInTickets > 20_000_000);
         dltHistory.Trend.Should().HaveCount(1);
 
-        var curve = await analysisService.GetBudgetCurveAsync("currentRule", "theoreticalCap", 0m);
+        var curve = await analysisService.GetBudgetCurveAsync("currentRule", "theoreticalCap", 0m, hkdToCnyRate: 0.85m);
         curve.Budgets.Should().NotBeEmpty();
-        curve.Series.Should().HaveCount(9);
+        curve.Series.Should().HaveCount(10);
 
         var status = await analysisService.GetDataStatusAsync();
-        status.Games.Should().HaveCount(6);
-        status.TotalDraws.Should().Be(4);
+        status.Games.Should().HaveCount(7);
+        status.TotalDraws.Should().Be(5);
         status.RecentLogs.Should().NotBeEmpty();
+
+        // 验证历史采集起点与现行规则生效日已解耦
+        var kl8Meta = status.Games.Single(g => g.LotteryName == LotteryConst.KL8);
+        kl8Meta.HistoryStartDate.Should().Be("2020-10-28");
+        kl8Meta.RuleEffectiveDate.Should().Be("2025-12-30");
+        var ssqMeta = status.Games.Single(g => g.LotteryName == LotteryConst.SSQ);
+        ssqMeta.HistoryStartDate.Should().Be("2013-01-01");
+        ssqMeta.RuleEffectiveDate.Should().Be("2026-02-01");
+        var dltMeta = status.Games.Single(g => g.LotteryName == LotteryConst.DLT);
+        dltMeta.HistoryStartDate.Should().Be("2013-01-01");
+        dltMeta.RuleEffectiveDate.Should().Be("2026-01-31");
     }
 
     private static SqlSugarClient CreateTestDb(out string path)
@@ -221,7 +242,57 @@ CREATE TABLE ""AppConfigurationInfo"" (
                     var query = ctx.Request.Url.Query;
                     string json;
 
-                    if (path.Contains("findDrawNotice"))
+                    if (path.Contains("graphql"))
+                    {
+                        var hkJson = JsonSerializer.Serialize(new
+                        {
+                            data = new
+                            {
+                                lotteryDraws = new[]
+                                {
+                                    new
+                                    {
+                                        id = "2026136N",
+                                        year = "2026",
+                                        no = 136,
+                                        drawDate = "2026-12-24+08:00",
+                                        snowballName_ch = "",
+                                        lotteryPool = new
+                                        {
+                                            totalInvestment = "41308755",
+                                            jackpot = "0",
+                                            unitBet = 10,
+                                            derivedFirstPrizeDiv = "8000000",
+                                            lotteryPrizes = new[]
+                                            {
+                                                new { type = 1, winningUnit = 10, dividend = "8000000" },
+                                                new { type = 2, winningUnit = 0, dividend = "0" },
+                                                new { type = 3, winningUnit = 490, dividend = "84110" }
+                                            }
+                                        },
+                                        drawResult = new
+                                        {
+                                            drawnNo = new[] { 26, 8, 40, 24, 27, 46 },
+                                            xDrawnNo = 39
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        using var ms = new MemoryStream();
+                        using (var gz = new GZipStream(ms, CompressionMode.Compress, true))
+                        {
+                            var raw = Encoding.UTF8.GetBytes(hkJson);
+                            gz.Write(raw, 0, raw.Length);
+                        }
+                        var gzBytes = ms.ToArray();
+                        ctx.Response.ContentType = "application/json; charset=utf-8";
+                        ctx.Response.Headers.Add("Content-Encoding", "gzip");
+                        await ctx.Response.OutputStream.WriteAsync(gzBytes);
+                        ctx.Response.Close();
+                        continue;
+                    }
+                    else if (path.Contains("findDrawNotice"))
                     {
                         json = JsonSerializer.Serialize(new
                         {

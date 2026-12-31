@@ -3,14 +3,16 @@ using System.Collections.Generic;
 namespace DFApp.Web.DTOs.Lottery.Analysis;
 
 /// <summary>
-/// 跨彩种最高奖金概率与归一化对比总响应
+/// 跨彩种头奖期望回报效率与归一化对比总响应
 /// </summary>
 public class LotteryComparisonResponseDto
 {
     public decimal Budget { get; set; }
     public string Window { get; set; } = "currentRule";
-    public string Basis { get; set; } = "historicalMedian";
+    public string Basis { get; set; } = "historicalMean";
     public decimal MinTopPrize { get; set; }
+    public decimal HkdToCnyRate { get; set; } = LotteryConst.DEFAULT_HKD_TO_CNY_RATE;
+    public string HkdRateSource { get; set; } = "Fallback";
     public ComparisonHighlightsDto Highlights { get; set; } = new();
     public List<PlayComparisonRowDto> Plays { get; set; } = [];
     public List<string> RiskWarnings { get; set; } = [];
@@ -18,7 +20,7 @@ public class LotteryComparisonResponseDto
 }
 
 /// <summary>
-/// 核心对比摘要卡片（聚焦各自最高奖与归一化表现）
+/// 核心对比摘要卡片（聚焦头奖期望回报效率与各自最高奖概率）
 /// </summary>
 public class ComparisonHighlightsDto
 {
@@ -41,12 +43,12 @@ public class PlayHighlightItemDto
     public double TopPrizeOneInBudgets { get; set; }
     public double TopPrizeEfficiency { get; set; }
     public double NormalizedScore { get; set; }
-    public double NormalizedProbPerMillion { get; set; }
+    public double MillionEquivalentExpectationIndex { get; set; }
     public double ExpectedCostPerMillionTopPrize { get; set; }
 }
 
 /// <summary>
-/// 单个玩法围绕各自最高奖金与归一化效率的对比行
+/// 单个玩法围绕各自最高奖金、头奖期望回报效率与双排名的对比行
 /// </summary>
 public class PlayComparisonRowDto
 {
@@ -54,6 +56,9 @@ public class PlayComparisonRowDto
     public string LotteryName { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
+    public string Currency { get; set; } = "CNY";
+    public decimal OriginalBetCost { get; set; }
+    public decimal OriginalTopPrizeAmount { get; set; }
     public decimal BetCost { get; set; }
     public long MaxTicketsForBudget { get; set; }
     public string TotalCombinationsText { get; set; } = string.Empty;
@@ -66,6 +71,7 @@ public class PlayComparisonRowDto
     // 各自最高奖（头奖）金额与精确概率
     public string TopPrizeTierName { get; set; } = string.Empty;
     public bool TopPrizeIsFixed { get; set; }
+    public bool IsExclusiveTopPrize { get; set; }
     public decimal TopPrizeAmount { get; set; }
     public decimal HistoricalMedianTopPrize { get; set; }
     public decimal HistoricalMeanTopPrize { get; set; }
@@ -75,14 +81,23 @@ public class PlayComparisonRowDto
     public double TopPrizeOneInTickets { get; set; }
     public double TopPrizeBudgetHitProbability { get; set; }
     public double TopPrizeOneInBudgets { get; set; }
+    public double? TopPrizeDistinctBudgetProbability { get; set; }
 
-    // 归一化核心指标
+    // 当前选定口径的头奖期望回报效率（E_top = p_top × V_top / c）与相对分（0~100）
     public double TopPrizeEfficiency { get; set; }
     public double NormalizedScore { get; set; }
-    public double NormalizedProbPerMillion { get; set; }
-    public double NormalizedOneInPerMillion { get; set; }
+    public double MillionEquivalentExpectationIndex { get; set; }
+    public double MillionEquivalentReciprocal { get; set; }
     public double ExpectedCostPerMillionTopPrize { get; set; }
     public double TopPrizeShareOfReturn { get; set; }
+
+    // 双排名：均值（数学期望主排名）vs 中位数（典型回报辅助排名）
+    public double MeanTopPrizeEfficiency { get; set; }
+    public double MeanNormalizedScore { get; set; }
+    public int MeanRank { get; set; }
+    public double MedianTopPrizeEfficiency { get; set; }
+    public double MedianNormalizedScore { get; set; }
+    public int MedianRank { get; set; }
 
     // 次要辅助指标
     public double TheoreticalReturnRate { get; set; }
@@ -94,6 +109,8 @@ public class PlayComparisonRowDto
 public class LotteryHistoryPayoutResponseDto
 {
     public string LotteryName { get; set; } = string.Empty;
+    public string Currency { get; set; } = "CNY";
+    public decimal HkdToCnyRate { get; set; } = LotteryConst.DEFAULT_HKD_TO_CNY_RATE;
     public string Window { get; set; } = "currentRule";
     public string RuleEffectiveDate { get; set; } = string.Empty;
     public int TotalDraws { get; set; }
@@ -152,11 +169,11 @@ public class PayoutDistributionBucketDto
 }
 
 /// <summary>
-/// 预算-归一化等价概率（折算每 100 万头奖尺度）增长曲线响应
+/// 预算-百万奖金等价头奖期望指数增长曲线响应
 /// </summary>
 public class BudgetCurveResponseDto
 {
-    public string Basis { get; set; } = "historicalMedian";
+    public string Basis { get; set; } = "historicalMean";
     public string Window { get; set; } = "currentRule";
     public decimal MinTopPrize { get; set; }
     public List<decimal> Budgets { get; set; } = [];
@@ -169,5 +186,5 @@ public class BudgetCurveSeriesDto
     public string DisplayName { get; set; } = string.Empty;
     public string LotteryName { get; set; } = string.Empty;
     public decimal TopPrizeAmount { get; set; }
-    public List<double> Probabilities { get; set; } = [];
+    public List<double> Indices { get; set; } = [];
 }

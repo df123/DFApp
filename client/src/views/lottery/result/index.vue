@@ -24,7 +24,8 @@ const lotteryOptions = [
   { label: "快乐8", value: "快乐8" },
   { label: "七乐彩", value: "七乐彩" },
   { label: "7星彩", value: "7星彩" },
-  { label: "排列5", value: "排列5" }
+  { label: "排列5", value: "排列5" },
+  { label: "香港六合彩", value: "香港六合彩" }
 ];
 
 const sortParams = reactive({
