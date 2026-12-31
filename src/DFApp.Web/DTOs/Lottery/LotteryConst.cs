@@ -41,6 +41,68 @@ namespace DFApp.Web.DTOs.Lottery
         public const string KL8_STRAT_CODE = "2020001";
 
         /// <summary>
+        /// 七乐彩中文名称
+        /// </summary>
+        public const string QLC = "七乐彩";
+
+        /// <summary>
+        /// 七乐彩英文名称（用于中福彩代理API请求）
+        /// </summary>
+        public const string QLC_ENG = "qlc";
+
+        /// <summary>
+        /// 七乐彩起始期号代码
+        /// </summary>
+        public const string QLC_START_CODE = "2013001";
+
+        /// <summary>
+        /// 超级大乐透中文名称
+        /// </summary>
+        public const string DLT = "超级大乐透";
+
+        /// <summary>
+        /// 超级大乐透官方游戏编号（体彩 API）
+        /// </summary>
+        public const string DLT_GAME_NO = "85";
+
+        /// <summary>
+        /// 7星彩中文名称
+        /// </summary>
+        public const string QXC = "7星彩";
+
+        /// <summary>
+        /// 7星彩官方游戏编号（体彩 API）
+        /// </summary>
+        public const string QXC_GAME_NO = "04";
+
+        /// <summary>
+        /// 排列5中文名称
+        /// </summary>
+        public const string PL5 = "排列5";
+
+        /// <summary>
+        /// 排列5官方游戏编号（体彩 API）
+        /// </summary>
+        public const string PL5_GAME_NO = "350133";
+
+        /// <summary>
+        /// 体彩历史开奖官方接口基础地址
+        /// </summary>
+        public const string SPORTTERY_API_BASE_URL = "https://webapi.sporttery.cn";
+
+        /// <summary>
+        /// 高额奖金分析核心门槛（元）
+        /// </summary>
+        public static readonly decimal[] HighPrizeThresholds =
+        [
+            100_000m,
+            1_000_000m,
+            3_000_000m,
+            5_000_000m,
+            10_000_000m
+        ];
+
+        /// <summary>
         /// 代理服务器配置键
         /// </summary>
         public const string LOTTERY_PROXY_URL_KEY = "LotteryProxy:Url";

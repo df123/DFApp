@@ -145,6 +145,9 @@ public class Program
                 new SqlSugarReadOnlyRepository<DFApp.Rss.RssWordSegment, long>(s.GetRequiredService<TransientDbConnection>().Client));
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryResultService>();
+            builder.Services.AddSingleton<DFApp.Web.Services.Lottery.Analysis.LotteryProbabilityEngine>();
+            builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryDataSyncService>();
+            builder.Services.AddScoped<DFApp.Web.Services.Lottery.LotteryAnalysisService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.Simulation.LotterySSQSimulationService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.Simulation.LotteryKL8SimulationService>();
             builder.Services.AddScoped<DFApp.Web.Services.Lottery.CompoundLotteryService>();

@@ -23,9 +23,14 @@ public class ProxySettings
     public bool AllowAnonymous { get; set; } = false;
 
     /// <summary>
-    /// 目标基础URL
+    /// 目标基础URL（中国福彩官网）
     /// </summary>
     public string TargetBaseUrl { get; set; } = "https://www.cwl.gov.cn";
+
+    /// <summary>
+    /// 体彩官方历史开奖 API 基础URL
+    /// </summary>
+    public string SportteryTargetBaseUrl { get; set; } = "https://webapi.sporttery.cn";
 
     /// <summary>
     /// 请求超时时间（秒）

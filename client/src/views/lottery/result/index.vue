@@ -15,6 +15,17 @@ const loading = ref(false);
 const totalCount = ref(0);
 const currentPage = ref(1);
 const pageSize = ref(10);
+const selectedName = ref("");
+
+const lotteryOptions = [
+  { label: "全部彩种", value: "" },
+  { label: "双色球", value: "双色球" },
+  { label: "超级大乐透", value: "超级大乐透" },
+  { label: "快乐8", value: "快乐8" },
+  { label: "七乐彩", value: "七乐彩" },
+  { label: "7星彩", value: "7星彩" },
+  { label: "排列5", value: "排列5" }
+];
 
 const sortParams = reactive({
   sortBy: "creationTime",
@@ -24,10 +35,11 @@ const sortParams = reactive({
 async function fetchLotteryResults() {
   loading.value = true;
   try {
-    const params: PagedRequestDto = {
+    const params: PagedRequestDto & { name?: string } = {
       pageIndex: currentPage.value,
       pageSize: pageSize.value,
-      sorting: `${sortParams.sortBy} ${sortParams.sortOrder}`
+      sorting: `${sortParams.sortBy} ${sortParams.sortOrder}`,
+      name: selectedName.value || undefined
     };
     const result: PagedResultDto<LotteryResultDto> =
       await lotteryResultApi.getLotteryResults(params);
@@ -38,6 +50,20 @@ async function fetchLotteryResults() {
   } finally {
     loading.value = false;
   }
+}
+
+function handleNameChange() {
+  currentPage.value = 1;
+  fetchLotteryResults();
+}
+
+function formatPoolMoney(val?: string) {
+  if (!val) return "-";
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return "-";
+  if (num >= 100_000_000) return `${(num / 100_000_000).toFixed(2)} 亿`;
+  if (num >= 10_000) return `${(num / 10_000).toFixed(1)} 万`;
+  return num.toLocaleString();
 }
 
 function toggleSort(field: string) {
@@ -76,6 +102,21 @@ onMounted(() => {
   <div class="card">
     <div class="card-header">
       <h1 class="card-title">开奖结果</h1>
+      <div class="w-40">
+        <select
+          v-model="selectedName"
+          class="select select-sm"
+          @change="handleNameChange"
+        >
+          <option
+            v-for="opt in lotteryOptions"
+            :key="opt.value"
+            :value="opt.value"
+          >
+            {{ opt.label }}
+          </option>
+        </select>
+      </div>
     </div>
 
     <div class="card-body">
@@ -94,6 +135,7 @@ onMounted(() => {
                 </th>
                 <th>蓝球号码</th>
                 <th>红球号码</th>
+                <th>奖池金额</th>
                 <th class="cursor-pointer" @click="toggleSort('date')">
                   开奖日期
                 </th>
@@ -110,6 +152,9 @@ onMounted(() => {
                 <td>{{ row.name }}</td>
                 <td class="font-semibold text-sky-600">{{ row.blue || "-" }}</td>
                 <td class="font-semibold text-rose-600">{{ row.red }}</td>
+                <td class="whitespace-nowrap text-xs text-slate-600">
+                  {{ formatPoolMoney(row.poolMoney) }}
+                </td>
                 <td class="whitespace-nowrap">{{ row.date }}</td>
                 <td class="whitespace-nowrap text-xs text-slate-500">
                   {{ formatDateTime(row.creationTime) }}

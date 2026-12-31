@@ -110,7 +110,13 @@ const routes: RouteRecordRaw[] = [
       // 彩票管理
       {
         path: "lottery",
-        redirect: "/lottery/buy"
+        redirect: "/lottery/high-prize"
+      },
+      {
+        path: "lottery/high-prize",
+        name: "LotteryHighPrize",
+        component: () => import("@/views/lottery/high-prize/index.vue"),
+        meta: { title: "高奖金概率分析" }
       },
       {
         path: "lottery/buy",

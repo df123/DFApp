@@ -187,6 +187,31 @@ static void ConfigureEndpoints(WebApplication app)
     .WithSummary("代理彩票数据请求")
     .WithDescription("代理请求到中国福利彩票网站获取开奖数据");
 
+    // 体彩历史开奖数据代理端点
+    app.MapGet("/api/proxy/sporttery/getHistoryPageList", async (HttpContext context) =>
+    {
+        var queryString = context.Request.QueryString.ToString();
+        if (queryString.StartsWith('?'))
+        {
+            queryString = queryString.Substring(1);
+        }
+
+        if (string.IsNullOrWhiteSpace(queryString))
+        {
+            return Results.Problem(
+                detail: "查询字符串不能为空",
+                statusCode: 400,
+                title: "请求参数错误"
+            );
+        }
+
+        return await proxyService.ProxySportteryRequestAsync(queryString);
+    })
+    .WithName("ProxySportteryData")
+    .WithTags("彩票代理")
+    .WithSummary("代理体彩历史开奖数据请求")
+    .WithDescription("代理请求到中国体育彩票官方接口获取历史开奖与奖级数据");
+
     // 根路径重定向到Swagger（仅开发环境）
     if (app.Environment.IsDevelopment())
     {

@@ -794,3 +794,203 @@ export interface GetRssWordSegmentsRequestDto extends PagedRequestDto {
   languageType?: number;
   word?: string;
 }
+
+// 彩票高奖金概率与归一化分析 DTO
+export interface LotteryComparisonResponseDto {
+  budget: number;
+  window: string;
+  basis: "historicalMedian" | "historicalMean" | "historicalMax" | "theoreticalCap" | string;
+  minTopPrize: number;
+  highlights: ComparisonHighlightsDto;
+  plays: PlayComparisonRowDto[];
+  riskWarnings: string[];
+  disclaimer: string;
+}
+
+export interface ComparisonHighlightsDto {
+  bestNormalized?: PlayHighlightItemDto | null;
+  bestMillionPlusNormalized?: PlayHighlightItemDto | null;
+  highestTopPrize?: PlayHighlightItemDto | null;
+  highestTopPrizeProbability?: PlayHighlightItemDto | null;
+}
+
+export interface PlayHighlightItemDto {
+  playKey: string;
+  displayName: string;
+  lotteryName: string;
+  topPrizeTierName: string;
+  topPrizeAmount: number;
+  topPrizeSingleBetProbability: number;
+  topPrizeOneInTickets: number;
+  topPrizeBudgetHitProbability: number;
+  topPrizeOneInBudgets: number;
+  topPrizeEfficiency: number;
+  normalizedScore: number;
+  normalizedProbPerMillion: number;
+  expectedCostPerMillionTopPrize: number;
+}
+
+export interface PlayComparisonRowDto {
+  playKey: string;
+  lotteryName: string;
+  displayName: string;
+  source: string;
+  betCost: number;
+  maxTicketsForBudget: number;
+  totalCombinationsText: string;
+  ruleEffectiveDate: string;
+  sampleDraws: number;
+  validTopPrizeDraws: number;
+  rolloverTopPrizeDraws: number;
+  riskNote?: string | null;
+
+  topPrizeTierName: string;
+  topPrizeIsFixed: boolean;
+  topPrizeAmount: number;
+  historicalMedianTopPrize: number;
+  historicalMeanTopPrize: number;
+  historicalMaxTopPrize: number;
+  theoreticalCapTopPrize: number;
+  topPrizeSingleBetProbability: number;
+  topPrizeOneInTickets: number;
+  topPrizeBudgetHitProbability: number;
+  topPrizeOneInBudgets: number;
+
+  topPrizeEfficiency: number;
+  normalizedScore: number;
+  normalizedProbPerMillion: number;
+  normalizedOneInPerMillion: number;
+  expectedCostPerMillionTopPrize: number;
+  topPrizeShareOfReturn: number;
+
+  theoreticalReturnRate: number;
+}
+
+export interface LotteryHistoryPayoutResponseDto {
+  lotteryName: string;
+  window: string;
+  ruleEffectiveDate: string;
+  totalDraws: number;
+  drawsWithPrizegrades: number;
+  earliestDate?: string | null;
+  latestDate?: string | null;
+  tiers: TierPayoutStatsDto[];
+  trend: PayoutTrendPointDto[];
+  topPrizeDistribution: PayoutDistributionBucketDto[];
+}
+
+export interface TierPayoutStatsDto {
+  tierCode: string;
+  tierName: string;
+  isFixed: boolean;
+  exactProbability: number;
+  oneInTickets: number;
+  tierEfficiency: number;
+  totalDraws: number;
+  validDraws: number;
+  rolloverDraws: number;
+  minMoney: number;
+  p25Money: number;
+  medianMoney: number;
+  meanMoney: number;
+  p75Money: number;
+  maxMoney: number;
+}
+
+export interface PayoutTrendPointDto {
+  code: string;
+  date: string;
+  firstPrizeMoney?: number | null;
+  firstPrizeCount?: number | null;
+  firstAddTotalMoney?: number | null;
+  secondPrizeMoney?: number | null;
+  poolMoney?: number | null;
+}
+
+export interface PayoutDistributionBucketDto {
+  label: string;
+  count: number;
+  ratio: number;
+}
+
+export interface BudgetCurveResponseDto {
+  basis: string;
+  window: string;
+  minTopPrize: number;
+  budgets: number[];
+  series: BudgetCurveSeriesDto[];
+}
+
+export interface BudgetCurveSeriesDto {
+  playKey: string;
+  displayName: string;
+  lotteryName: string;
+  topPrizeAmount: number;
+  probabilities: number[];
+}
+
+export interface LotteryGameCoverageDto {
+  lotteryName: string;
+  source: string;
+  gameCode: string;
+  ruleEffectiveDate: string;
+  totalDraws: number;
+  drawsWithPrizegrades: number;
+  currentRuleDraws: number;
+  prizeCoverageRate: number;
+  earliestCode?: string | null;
+  earliestDate?: string | null;
+  latestCode?: string | null;
+  latestDate?: string | null;
+}
+
+export interface LotterySyncLogDto {
+  id: number;
+  lotteryName: string;
+  source: string;
+  triggerType: string;
+  status: string;
+  fetchedCount: number;
+  insertedCount: number;
+  prizeUpdatedCount: number;
+  latestCode?: string | null;
+  latestDate?: string | null;
+  durationMs: number;
+  errorMessage?: string | null;
+  creationTime: string;
+}
+
+export interface LotteryDataStatusDto {
+  totalDraws: number;
+  totalDrawsWithPrizegrades: number;
+  games: LotteryGameCoverageDto[];
+  recentLogs: LotterySyncLogDto[];
+}
+
+export interface LotterySyncRequestDto {
+  lotteryNames?: string[];
+  fullHistory?: boolean;
+  maxPagesPerLottery?: number;
+  backfillMissingPrizegrades?: boolean;
+}
+
+export interface LotterySyncItemResultDto {
+  lotteryName: string;
+  source: string;
+  status: string;
+  fetchedCount: number;
+  insertedCount: number;
+  prizeUpdatedCount: number;
+  latestCode?: string | null;
+  latestDate?: string | null;
+  durationMs: number;
+  errorMessage?: string | null;
+}
+
+export interface LotterySyncSummaryDto {
+  skippedDueToLock: boolean;
+  message: string;
+  totalInserted: number;
+  totalPrizeUpdated: number;
+  items: LotterySyncItemResultDto[];
+}

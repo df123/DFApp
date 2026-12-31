@@ -3,6 +3,7 @@ using DFApp.Web.Data;
 using DFApp.Web.Data.Configuration;
 using DFApp.Web.DTOs.Lottery;
 using DFApp.Web.Mapping;
+using DFApp.Web.Services.Lottery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Quartz;
@@ -32,6 +33,7 @@ public class LotteryResultJob : IJob
     private readonly IConfiguration _configuration;
     private readonly ILogger<LotteryResultJob> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly LotteryDataSyncService? _dataSyncService;
 
     // Quartz 每次执行都会创建新的 Job 实例，防并发锁必须用 static（手动触发可能与定时任务重叠）
     private static readonly SemaphoreSlim _executionLock = new(1, 1);
@@ -46,7 +48,8 @@ public class LotteryResultJob : IJob
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
         ILogger<LotteryResultJob> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        LotteryDataSyncService? dataSyncService = null)
     {
         _lotteryResultRepository = lotteryResultRepository;
         _resultReadOnly = resultReadOnly;
@@ -58,6 +61,7 @@ public class LotteryResultJob : IJob
         _configuration = configuration;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _dataSyncService = dataSyncService;
     }
 
     public async Task Execute(IJobExecutionContext context)
@@ -88,6 +92,20 @@ public class LotteryResultJob : IJob
             catch (Exception ex)
             {
                 _logger.LogError(ex, "处理快乐8(KL8)时发生异常，将继续处理其他彩票类型");
+            }
+
+            // 同步扩展官方彩种（七乐彩、超级大乐透、7星彩、排列5）
+            if (_dataSyncService != null)
+            {
+                try
+                {
+                    var summary = await _dataSyncService.SyncExtendedGamesScheduledAsync();
+                    _logger.LogInformation("扩展彩种定时同步结束：{Message}", summary.Message);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "同步扩展彩种时发生异常");
+                }
             }
         }
         finally

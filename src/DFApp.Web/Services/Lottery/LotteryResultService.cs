@@ -1,10 +1,12 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using DFApp.Lottery;
 using DFApp.Web.Data;
 using DFApp.Web.Infrastructure;
 using DFApp.Web.Mapping;
 using DFApp.Web.Permissions;
+using SqlSugar;
 using LotteryResultDto = DFApp.Web.DTOs.Lottery.LotteryResultDto;
 using CreateUpdateLotteryResultDto = DFApp.Web.DTOs.Lottery.CreateUpdateLotteryResultDto;
 
@@ -35,6 +37,30 @@ public class LotteryResultService : CrudServiceBase<LotteryResult, long, Lottery
         ISqlSugarRepository<LotteryResult, long> repository)
         : base(currentUser, permissionChecker, repository)
     {
+    }
+
+    /// <summary>
+    /// 按可选彩种名称分页查询开奖结果（按期号倒序）
+    /// </summary>
+    public async Task<(List<LotteryResultDto> Items, int TotalCount)> GetPagedListByNameAsync(
+        int pageIndex,
+        int pageSize,
+        string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return await GetPagedListAsync(pageIndex, pageSize);
+        }
+
+        var trimmed = name.Trim();
+        var query = Repository.GetQueryable()
+            .Where(x => x.Name == trimmed)
+            .OrderBy(x => x.Date, OrderByType.Desc)
+            .OrderBy(x => x.Code, OrderByType.Desc);
+
+        RefAsync<int> total = 0;
+        var entities = await query.ToPageListAsync(pageIndex, pageSize, total);
+        return (entities.Select(MapToGetOutputDto).ToList(), total.Value);
     }
 
     /// <summary>

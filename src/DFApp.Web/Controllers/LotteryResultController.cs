@@ -63,9 +63,12 @@ public class LotteryResultController : DFAppControllerBase
     /// </summary>
     [HttpGet("paged")]
     [Permission(DFAppPermissions.Lottery.Default)]
-    public async Task<IActionResult> GetPagedListAsync([FromQuery] int pageIndex = 1, [FromQuery] int pageSize = 10)
+    public async Task<IActionResult> GetPagedListAsync(
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? name = null)
     {
-        var (items, totalCount) = await _lotteryResultService.GetPagedListAsync(pageIndex, pageSize);
+        var (items, totalCount) = await _lotteryResultService.GetPagedListByNameAsync(pageIndex, pageSize, name);
         return Success(new { Items = items, TotalCount = totalCount });
     }
 

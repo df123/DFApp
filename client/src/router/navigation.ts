@@ -60,8 +60,9 @@ export const navGroups: NavGroup[] = [
     key: "lottery",
     title: "彩票",
     icon: Ticket,
-    defaultPath: "/lottery/buy",
+    defaultPath: "/lottery/high-prize",
     children: [
+      { path: "/lottery/high-prize", title: "高奖金分析" },
       { path: "/lottery/buy", title: "彩票购买" },
       { path: "/lottery/result", title: "开奖结果" },
       { path: "/lottery/statistics", title: "统计分析" },

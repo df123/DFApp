@@ -18,7 +18,13 @@ import type {
   DeleteByTermNumberDto,
   WinningStatisticsDto,
   CompoundLotteryInputDto,
-  CompoundLotteryResultDto
+  CompoundLotteryResultDto,
+  LotteryComparisonResponseDto,
+  LotteryHistoryPayoutResponseDto,
+  BudgetCurveResponseDto,
+  LotteryDataStatusDto,
+  LotterySyncRequestDto,
+  LotterySyncSummaryDto
 } from "../types/business";
 
 // 彩票基础 API
@@ -122,9 +128,9 @@ export class LotteryApi {
 export class LotteryResultApi {
   private baseUrl = "/api/app/lottery-result";
 
-  // GET /api/app/lottery-result
+  // GET /api/app/lottery-result/paged
   async getLotteryResults(
-    params?: PagedRequestDto
+    params?: PagedRequestDto & { name?: string }
   ): Promise<PagedResultDto<LotteryResultDto>> {
     return http.get(`${this.baseUrl}/paged`, { params });
   }
@@ -272,6 +278,45 @@ export class LotteryCombinationApi {
   }
 }
 
+// 高奖金概率与历史派奖分析 API
+export class LotteryAnalysisApi {
+  private baseUrl = "/api/app/lottery-analysis";
+
+  async compare(params: {
+    budget: number;
+    window: string;
+    basis: string;
+    minTopPrize: number;
+  }): Promise<LotteryComparisonResponseDto> {
+    return http.get(`${this.baseUrl}/compare`, { params });
+  }
+
+  async getHistoryPayouts(params: {
+    lotteryName: string;
+    window: string;
+  }): Promise<LotteryHistoryPayoutResponseDto> {
+    return http.get(`${this.baseUrl}/history-payouts`, { params });
+  }
+
+  async getBudgetCurve(params: {
+    window: string;
+    basis: string;
+    minTopPrize: number;
+  }): Promise<BudgetCurveResponseDto> {
+    return http.get(`${this.baseUrl}/budget-curve`, { params });
+  }
+
+  async getDataStatus(): Promise<LotteryDataStatusDto> {
+    return http.get(`${this.baseUrl}/data-status`);
+  }
+
+  async syncData(
+    request?: LotterySyncRequestDto
+  ): Promise<LotterySyncSummaryDto> {
+    return http.post(`${this.baseUrl}/sync`, { data: request ?? {} });
+  }
+}
+
 // 导出实例
 export const lotteryApi = new LotteryApi();
 export const lotteryResultApi = new LotteryResultApi();
@@ -279,6 +324,7 @@ export const lotterySimulationApi = new LotterySimulationApi();
 export const lotteryKL8SimulationApi = new LotteryKL8SimulationApi();
 export const lotteryStatisticsApi = new LotteryStatisticsApi();
 export const lotteryCombinationApi = new LotteryCombinationApi();
+export const lotteryAnalysisApi = new LotteryAnalysisApi();
 
 export default {
   lottery: lotteryApi,
@@ -286,5 +332,6 @@ export default {
   simulation: lotterySimulationApi,
   kl8Simulation: lotteryKL8SimulationApi,
   statistics: lotteryStatisticsApi,
-  combination: lotteryCombinationApi
+  combination: lotteryCombinationApi,
+  analysis: lotteryAnalysisApi
 };

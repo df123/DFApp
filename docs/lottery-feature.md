@@ -102,8 +102,42 @@
 - **查询/写入报 no such column: ExtraProperties**：说明运行的库还带 sql/03 之前的遗留列结构或实体带了多余映射；实体已不映射该列，本地开发库已同步 DROP，远程无需任何 SQL
 - **某彩种停更**：检查当天判断与最新期号选取是否带 `Name == lotteryType` 过滤
 
-## 2026-08-25 安全与契约更新
+## 2026-08 25 安全与契约更新
 
 - `sql/24` 不再种子真实代理令牌，`sql/26` 用于将历史泄露令牌置空。
 - 彩票数据页按后端 `/batch` 契约提交红球和蓝球记录数组，删除时使用期号加组号的组删除接口。
 - 中奖统计前端类型补充 `buyAmount`，与 `StatisticsWinDto` 保持一致。
+
+## 2026-12 高奖金概率与历史派奖分析扩展
+
+新增覆盖 6 大官方彩种、9 种玩法的高奖金概率对比与多源历史采集系统（聚焦 **≥10万 / ≥100万 / ≥300万 / ≥500万 / ≥1000万** 门槛）。
+
+### 新增表与索引（`sql/34-lottery-analysis-indexes-and-sync-log.sql`）
+- 复合索引：`IX_AppLotteryResult_Name_Code`、`IX_AppLotteryResult_Name_Date`、`IX_AppLotteryPrizegrades_LotteryResultId_Type`
+- 新增采集审计表：`AppLotterySyncLog`（记录触发方式、数据源、抓取/新增/补奖数量、最新期号、耗时与错误）
+
+### 多源采集范围
+| 彩种 | 数据源 | 代码/编号 | 现行规则生效日 |
+| --- | --- | --- | --- |
+| 双色球 | 福彩官网（`DFApp.LotteryProxy`） | `ssq` | `2013-01-01` |
+| 快乐8 | 福彩官网（`DFApp.LotteryProxy`） | `kl8` | `2020-10-28` |
+| 七乐彩 | 福彩官网（`DFApp.LotteryProxy`） | `qlc` | `2013-01-01` |
+| 超级大乐透 | 体彩官方（代理优先、直连回退） | `85` | `2019-02-20` |
+| 7星彩 | 体彩官方（代理优先、直连回退） | `04` | `2020-10-11` |
+| 排列5 | 体彩官方（代理优先、直连回退） | `350133` | `2013-01-01` |
+
+`DFApp.LotteryProxy` 新增 `/api/proxy/sporttery/getHistoryPageList` 路由；`LotteryResultJob` 在原有双色球/快乐8任务结束后自动调用 `LotteryDataSyncService.SyncExtendedGamesScheduledAsync()` 持续增量积累。
+
+### 新增分析 API（`/api/app/lottery-analysis`）
+- `GET compare`：各自最高奖金概率与归一化对比（参数：`budget`、`window`、`basis`=`historicalMedian`/`historicalMean`/`historicalMax`/`theoreticalCap`、`minTopPrize`）
+- `GET history-payouts`：单彩种各奖级精确单注概率、资金效率、历史实派分位数、近 120 期走势及金额分布桶
+- `GET budget-curve`：20元~10,000元预算-归一化等价概率（折算每 100 万头奖尺度）增长曲线
+- `GET data-status`：6 大彩种库内覆盖率与最近 20 条采集日志
+- `POST sync`：手动触发增量同步或历史补齐（权限 `DFApp.Lottery.Create`）
+
+### 组合数学与归一化模型说明
+- 所有组合空间采用 `BigInteger` 精确二项式系数计算（`LotteryRuleCatalog`）。
+- 各自头奖同预算至少命中一次概率使用高精度 `log1p`/`expm1` 公式，避免极小概率浮点下溢。
+- 不再硬性规定 10万/300万/500万 固定门槛，而是标出每个玩法各自最高奖金 `V_top` 与精确概率 `p_top`，计算单位资金头奖效率 `E_top = p_top × V_top / c`，再按当前集合最大值 = `100` 分归一化，同时提供折算每 100 万等价概率与每百万期望成本。
+- 大乐透追加合并 `1 + 1_add`（追加轮空时按官规 `×1.8` 封顶 1800 万）。
+- 开奖结果列表接口 `GET /api/app/lottery-result/paged` 增加可选 `name` 筛选参数。

@@ -27,7 +27,7 @@ public class LotteryProxyService
     }
 
     /// <summary>
-    /// 代理彩票数据请求
+    /// 代理福彩开奖数据请求
     /// </summary>
     /// <param name="queryString">查询字符串</param>
     /// <returns>响应内容</returns>
@@ -35,17 +35,41 @@ public class LotteryProxyService
     {
         var targetUrl = $"/cwl_admin/front/cwlkj/search/kjxx/findDrawNotice?{queryString}";
         var summary = SummarizeQuery(queryString);
+        return await ExecuteProxyGetAsync(
+            baseUrl: _proxySettings.TargetBaseUrl,
+            relativeUrl: targetUrl,
+            summary: summary,
+            referer: null);
+    }
+
+    /// <summary>
+    /// 代理体彩历史开奖数据请求
+    /// </summary>
+    /// <param name="queryString">查询字符串</param>
+    /// <returns>响应内容</returns>
+    public async Task<IResult> ProxySportteryRequestAsync(string queryString)
+    {
+        var targetUrl = $"/gateway/lottery/getHistoryPageListV1.qry?{queryString}";
+        var summary = SummarizeSportteryQuery(queryString);
+        return await ExecuteProxyGetAsync(
+            baseUrl: _proxySettings.SportteryTargetBaseUrl,
+            relativeUrl: targetUrl,
+            summary: $"[体彩] {summary}",
+            referer: "https://static.sporttery.cn/");
+    }
+
+    private async Task<IResult> ExecuteProxyGetAsync(string baseUrl, string relativeUrl, string summary, string? referer)
+    {
         var stopwatch = Stopwatch.StartNew();
 
-        _logger.LogDebug("代理请求到目标URL: {TargetUrl}", targetUrl);
+        _logger.LogDebug("代理请求到目标URL: {BaseUrl}{TargetUrl}", baseUrl, relativeUrl);
 
         using var client = _httpClientFactory.CreateClient();
-
-        // 设置BaseAddress以确保HttpClient可以处理相对URL
-        client.BaseAddress = new Uri(_proxySettings.TargetBaseUrl);
+        var baseUri = new Uri(baseUrl);
+        client.BaseAddress = baseUri;
 
         // 配置请求头，模拟真实浏览器
-        ConfigureClientHeaders(client);
+        ConfigureClientHeaders(client, baseUri.Host, referer);
 
         var maxRetries = _proxySettings.RetryCount;
         var retryDelay = TimeSpan.FromSeconds(_proxySettings.RetryDelaySeconds);
@@ -56,7 +80,7 @@ public class LotteryProxyService
             {
                 _logger.LogDebug("发送请求 (尝试 {Attempt}/{MaxRetries})", attempt, maxRetries);
 
-                using var response = await client.GetAsync(targetUrl);
+                using var response = await client.GetAsync(relativeUrl);
 
                 _logger.LogDebug("收到响应 - 状态码: {StatusCode}", response.StatusCode);
 
@@ -216,20 +240,36 @@ public class LotteryProxyService
     }
 
     /// <summary>
+    /// 压缩体彩查询串为关键参数
+    /// </summary>
+    private static string SummarizeSportteryQuery(string queryString)
+    {
+        var parameters = queryString.Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(kv => kv.Split('=', 2))
+            .ToDictionary(kv => kv[0], kv => kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : "");
+
+        return string.Join(" ", new[] { "gameNo", "pageNo", "pageSize" }
+            .Select(k => $"{k}={parameters.GetValueOrDefault(k, "")}"));
+    }
+
+    /// <summary>
     /// 配置HTTP客户端请求头
     /// </summary>
-    /// <param name="client">HTTP客户端</param>
-    private void ConfigureClientHeaders(HttpClient client)
+    private void ConfigureClientHeaders(HttpClient client, string host, string? referer)
     {
         client.Timeout = TimeSpan.FromSeconds(_proxySettings.TimeoutSeconds);
 
         // 清除默认请求头
         client.DefaultRequestHeaders.Clear();
 
-        client.DefaultRequestHeaders.Add("Host", "www.cwl.gov.cn");
+        client.DefaultRequestHeaders.Add("Host", host);
         client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:102.0) Gecko/20100101 Firefox/102.0");
-        client.DefaultRequestHeaders.Add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
-        client.DefaultRequestHeaders.Add("Accept-Language", "en-US,en;q=0.5");
+        client.DefaultRequestHeaders.Add("Accept", "application/json, text/plain, */*");
+        client.DefaultRequestHeaders.Add("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5");
+        if (!string.IsNullOrEmpty(referer))
+        {
+            client.DefaultRequestHeaders.Add("Referer", referer);
+        }
 
         _logger.LogDebug("已配置HTTP客户端请求头");
     }
